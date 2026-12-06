@@ -42,7 +42,17 @@ Each server gets its own pixel-art cover (dusk, plains, sunset forest, snowy tai
 - macOS 14 Sonoma or later (Apple Silicon or Intel)
 - To build: Xcode 15+ (Swift 5.10+)
 
-## Build and install
+## Download
+
+Grab `BlockHost-<version>-macOS.zip` from the
+[latest release](https://github.com/pessima96/minecraft-server-manager/releases/latest), unzip it and
+move `BlockHost.app` to Applications. It is a universal build for Apple Silicon and Intel.
+
+The app is signed ad hoc and not notarized, so macOS will say it can't verify the developer the
+first time you open it. Open System Settings → Privacy & Security, scroll down and click
+Open Anyway (on macOS 14 you can also right-click the app and choose Open).
+
+## Build from source
 
 ```bash
 ./scripts/build-app.sh
@@ -54,8 +64,8 @@ The app is written to `build/BlockHost.app`. To install it:
 cp -R build/BlockHost.app /Applications/
 ```
 
-The build is signed ad hoc. If macOS refuses to open it the first time, right-click the app and
-choose Open (on macOS 15 and later: System Settings → Privacy & Security → Open Anyway).
+`./scripts/build-app.sh --release` builds a universal app and packs it into
+`build/BlockHost-<version>-macOS.zip`, the file attached to GitHub releases.
 
 The Minecraft EULA is never accepted for you: BlockHost asks you to read and accept it before a
 server starts for the first time.

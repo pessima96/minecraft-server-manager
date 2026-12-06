@@ -100,7 +100,7 @@ struct SidebarView: View {
                     store.route = .settings
                 }
                 HStack {
-                    Text("BLOCKHOST 1.1").font(.mono(9.5)).tracking(1.2).foregroundStyle(Theme.textMuted.opacity(0.8))
+                    Text("BLOCKHOST " + AppInfo.version).font(.mono(9.5)).tracking(1.2).foregroundStyle(Theme.textMuted.opacity(0.8))
                     Spacer()
                     Text("MACOS").font(.mono(9.5)).tracking(1.2).foregroundStyle(Theme.textMuted.opacity(0.8))
                 }

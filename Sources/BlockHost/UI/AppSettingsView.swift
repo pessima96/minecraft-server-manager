@@ -83,7 +83,7 @@ struct AppSettingsView: View {
                     .task { computeSizes() }
 
                     Card(title: tr("О программе", "About")) {
-                        Text("BlockHost 1.1 — " + tr("нативный менеджер серверов Minecraft для macOS.", "a native Minecraft server manager for macOS."))
+                        Text("BlockHost \(AppInfo.version) — " + tr("нативный менеджер серверов Minecraft для macOS.", "a native Minecraft server manager for macOS."))
                             .font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
                         Text(tr("Не связан с Mojang Studios или Microsoft. Minecraft — товарный знак Mojang Studios.",
                                 "Not affiliated with Mojang Studios or Microsoft. Minecraft is a trademark of Mojang Studios."))

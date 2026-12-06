@@ -80,3 +80,8 @@ func formatDuration(_ seconds: TimeInterval) -> String {
     if h > 0 { return String(format: "%d:%02d:%02d", h, m, sec) }
     return String(format: "%d:%02d", m, sec)
 }
+
+enum AppInfo {
+    /// Версия из Info.plist; при запуске без .app (swift run) — запасное значение.
+    static let version: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+}

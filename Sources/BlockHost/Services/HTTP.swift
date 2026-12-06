@@ -2,7 +2,7 @@ import Foundation
 import CryptoKit
 
 enum HTTP {
-    static let userAgent = "BlockHost/1.0 (macOS Minecraft server manager)"
+    static let userAgent = "BlockHost/\(AppInfo.version) (macOS Minecraft server manager)"
 
     static let session: URLSession = {
         let c = URLSessionConfiguration.default

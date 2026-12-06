@@ -1,11 +1,22 @@
 #!/bin/zsh
-# Сборка BlockHost.app (release). Использование: ./scripts/build-app.sh
+# Сборка BlockHost.app (release).
+#   ./scripts/build-app.sh            — под архитектуру этого Mac
+#   ./scripts/build-app.sh --release  — universal (Apple Silicon + Intel) и zip для GitHub Releases
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-echo "→ Компиляция (release)…"
-swift build -c release --product BlockHost
-BIN=".build/release/BlockHost"
+RELEASE=0
+[[ "${1:-}" == "--release" ]] && RELEASE=1
+
+if (( RELEASE )); then
+  echo "→ Компиляция (release, arm64 + x86_64)…"
+  swift build -c release --product BlockHost --arch arm64 --arch x86_64
+  BIN="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/BlockHost"
+else
+  echo "→ Компиляция (release)…"
+  swift build -c release --product BlockHost
+  BIN=".build/release/BlockHost"
+fi
 
 APP="build/BlockHost.app"
 rm -rf "$APP"
@@ -30,4 +41,14 @@ echo "→ Подпись (ad-hoc)…"
 codesign --force --deep --sign - "$APP"
 
 echo "✓ Готово: $APP"
-echo "  Установить: cp -R \"$APP\" /Applications/"
+
+if (( RELEASE )); then
+  VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Resources/Info.plist)
+  ZIP="build/BlockHost-${VERSION}-macOS.zip"
+  rm -f "$ZIP"
+  ditto -c -k --norsrc --noextattr --keepParent "$APP" "$ZIP"
+  echo "✓ Архив: $ZIP"
+  shasum -a 256 "$ZIP"
+else
+  echo "  Установить: cp -R \"$APP\" /Applications/"
+fi
