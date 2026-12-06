@@ -1,0 +1,82 @@
+import Foundation
+
+enum Paths {
+    static let fm = FileManager.default
+
+    static var appSupport: URL {
+        let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("BlockHost", isDirectory: true)
+    }
+
+    static var javaRoot: URL { appSupport.appendingPathComponent("Java", isDirectory: true) }
+    static var defaultServersRoot: URL { appSupport.appendingPathComponent("Servers", isDirectory: true) }
+
+    static var cache: URL {
+        let base = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("BlockHost", isDirectory: true)
+    }
+
+    static func ensureDir(_ url: URL) throws {
+        if !fm.fileExists(atPath: url.path) {
+            try fm.createDirectory(at: url, withIntermediateDirectories: true)
+        }
+    }
+
+    /// Новый уникальный временный каталог в кэше.
+    static func makeTempDir(_ prefix: String = "tmp") throws -> URL {
+        let dir = cache.appendingPathComponent("\(prefix)-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try ensureDir(dir)
+        return dir
+    }
+
+    /// Безопасное имя папки из произвольного названия.
+    static func folderName(for name: String) -> String {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_ "))
+        var s = String(name.unicodeScalars.map { allowed.contains($0) ? Character($0) : "-" })
+        s = s.trimmingCharacters(in: .whitespaces)
+        if s.isEmpty { s = "server" }
+        return String(s.prefix(48))
+    }
+
+    /// Проверяет, что relative путь не выходит за пределы base (защита от ../ в архивах).
+    static func safeJoin(_ base: URL, _ relative: String) -> URL? {
+        let cleaned = relative.replacingOccurrences(of: "\\", with: "/")
+        if cleaned.hasPrefix("/") { return nil }
+        let target = base.appendingPathComponent(cleaned).standardizedFileURL
+        let basePath = base.standardizedFileURL.path
+        guard target.path == basePath || target.path.hasPrefix(basePath + "/") else { return nil }
+        return target
+    }
+
+    static func directorySize(_ url: URL) -> Int64 {
+        guard let e = fm.enumerator(at: url, includingPropertiesForKeys: [.totalFileAllocatedSizeKey, .isRegularFileKey], options: [], errorHandler: nil) else { return 0 }
+        var total: Int64 = 0
+        for case let f as URL in e {
+            if let v = try? f.resourceValues(forKeys: [.totalFileAllocatedSizeKey, .isRegularFileKey]), v.isRegularFile == true {
+                total += Int64(v.totalFileAllocatedSize ?? 0)
+            }
+        }
+        return total
+    }
+}
+
+func formatBytes(_ bytes: Int64) -> String {
+    let f = ByteCountFormatter()
+    f.countStyle = .file
+    return f.string(fromByteCount: bytes)
+}
+
+func formatMB(_ mb: Int) -> String {
+    if mb >= 1024 {
+        let gb = Double(mb) / 1024
+        return gb.truncatingRemainder(dividingBy: 1) == 0 ? String(format: "%.0f GB", gb) : String(format: "%.1f GB", gb)
+    }
+    return "\(mb) MB"
+}
+
+func formatDuration(_ seconds: TimeInterval) -> String {
+    let s = Int(seconds)
+    let h = s / 3600, m = (s % 3600) / 60, sec = s % 60
+    if h > 0 { return String(format: "%d:%02d:%02d", h, m, sec) }
+    return String(format: "%d:%02d", m, sec)
+}
