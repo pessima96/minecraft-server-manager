@@ -125,7 +125,7 @@ struct WorldsTab: View {
         return Card(title: tr("Автоматические бэкапы", "Automatic backups"), subtitle: tr("Делаются, пока сервер запущен", "Made while the server is running")) {
             SettingRow(title: tr("Включить", "Enabled")) {
                 Toggle("", isOn: Binding(get: { rt.config.backupEnabled }, set: { rt.config.backupEnabled = $0; persist() }))
-                    .toggleStyle(.switch).tint(Theme.green).labelsHidden()
+                    .toggleStyle(.switch).tint(Theme.accent).labelsHidden()
             }
             SettingRow(title: tr("Интервал", "Interval")) {
                 Picker("", selection: Binding(get: { rt.config.backupIntervalHours }, set: { rt.config.backupIntervalHours = $0; persist() })) {
@@ -139,7 +139,7 @@ struct WorldsTab: View {
             }
             SettingRow(title: tr("Включать весь сервер", "Include whole server"), help: tr("Конфиги, моды и плагины вместе с миром", "Configs, mods and plugins along with the world")) {
                 Toggle("", isOn: Binding(get: { rt.config.backupIncludeAll }, set: { rt.config.backupIncludeAll = $0; persist() }))
-                    .toggleStyle(.switch).tint(Theme.green).labelsHidden()
+                    .toggleStyle(.switch).tint(Theme.accent).labelsHidden()
             }
         }
     }

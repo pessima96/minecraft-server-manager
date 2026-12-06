@@ -25,7 +25,8 @@ struct PlayersTab: View {
             .padding(.vertical, 20)
             .padding(.horizontal, 10)
             .frame(width: 210)
-            .background(Theme.header.opacity(0.6))
+            .background(Theme.sidebar.opacity(0.5))
+            .overlay(alignment: .trailing) { Rectangle().fill(Theme.hairline).frame(width: 1) }
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -56,14 +57,13 @@ struct PlayersTab: View {
     private func navRow(_ s: Section, icon: String, title: String, count: Int?) -> some View {
         Button { section = s; error = nil } label: {
             HStack(spacing: 10) {
-                Image(systemName: icon).frame(width: 18).foregroundStyle(Theme.textSecondary)
-                Text(title).font(.system(size: 13, weight: .medium))
+                Image(systemName: icon).frame(width: 18).foregroundStyle(section == s ? Theme.accentText : Theme.textSecondary)
+                Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(section == s ? Theme.text : Theme.textSecondary)
                 Spacer()
-                if let count { Text("\(count)").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.textMuted) }
+                if let count { Text("\(count)").font(.mono(11)).foregroundStyle(Theme.textMuted) }
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(section == s ? Theme.sidebarSelected : .clear)
-            .clipShape(RoundedRectangle(cornerRadius: 3))
+            .background(RoundedRectangle(cornerRadius: Theme.radius).fill(section == s ? Theme.sidebarSelected : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -114,7 +114,7 @@ struct PlayersTab: View {
                 Card {
                     SettingRow(title: tr("Белый список включён", "Whitelist enabled"),
                                help: tr("Когда включено, на сервер могут зайти только игроки из списка ниже.", "When enabled, only players below can join.")) {
-                        Toggle("", isOn: Binding(get: { whitelistOn }, set: setWhitelist)).toggleStyle(.switch).tint(Theme.green).labelsHidden()
+                        Toggle("", isOn: Binding(get: { whitelistOn }, set: setWhitelist)).toggleStyle(.switch).tint(Theme.accent).labelsHidden()
                     }
                 }
             }

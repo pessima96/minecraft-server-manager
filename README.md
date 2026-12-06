@@ -1,65 +1,104 @@
-# BlockHost — менеджер серверов Minecraft для macOS
+# BlockHost
 
-Нативное приложение на SwiftUI (без Electron и веб-движка): ~80 MB памяти, бинарник ~2 MB.
-Стиль — как у официального лаунчера Minecraft: тёмная боковая панель, вкладки сверху,
-пиксельная обложка и большая зелёная кнопка «ЗАПУСТИТЬ» внизу.
+A native macOS app for running Minecraft: Java Edition servers. Pick a server core and a version,
+and BlockHost downloads the right Java and the server, then lets you configure everything from the
+UI: no text editors, no terminal.
 
-## Возможности
+![Server overview](docs/screenshots/overview.jpg)
 
-- **Ядра:** Vanilla, Paper, Purpur, Fabric, Forge, NeoForge — любая версия, включая снапшоты.
-- **Java ставится сама:** под каждую версию Minecraft скачивается подходящая Java (Azul Zulu 8/17/21/25).
-- **Всё через интерфейс:** server.properties (переключатели, списки, поля), память, флаги JVM, иконка сервера.
-- **Консоль** с цветами, историей команд (↑/↓) и быстрыми кнопками (день, погода, сохранение…).
-- **Игроки:** онлайн (кик/бан/оп/режим игры), белый список, операторы, баны, IP-баны —
-  работает и при остановленном сервере (UUID берётся у Mojang или вычисляется для offline-режима).
-- **Моды и плагины из Modrinth:** поиск, установка в один клик с обязательными зависимостями,
-  обновление, включение/выключение, добавление своих .jar.
-- **Модпаки .mrpack:** из файла или прямо из каталога Modrinth — ядро, версия и моды определяются сами,
-  клиентские моды пропускаются.
-- **Миры и бэкапы:** бэкап «на лету» (save-off/save-all), по расписанию с ротацией, восстановление,
-  сброс мира с новым сидом, импорт мира из одиночной игры.
-- **Друзья:** локальный и внешний IP, автоматический проброс порта через UPnP, определение CGNAT, подсказки.
-- **Мониторинг:** CPU/RAM графики, онлайн, аптайм, автоперезапуск при падении.
-- Иконка в строке меню, корректная остановка серверов при выходе, русский и английский интерфейс.
+Built with SwiftUI, no Electron or web views: the app itself uses about 50 MB of RAM and the
+binary is around 2 MB. The look borrows from the official Minecraft Launcher (sidebar, tabs,
+full-width key art, blocky 3D buttons and the big green START button) and from the Horizon
+launcher (dark palette, monospace labels, numbered lists, pixel-art sunsets), in green.
 
-## Сборка
+## Features
 
-Нужен Xcode 15+ (Swift 5.10+), macOS 14+.
+- **Server cores:** Vanilla, Paper, Purpur, Fabric, Forge and NeoForge, any version including snapshots.
+- **Java is handled for you:** the matching Java runtime (Azul Zulu 8, 11, 17, 21 or 25) is downloaded for each Minecraft version.
+- **Everything in the UI:** `server.properties` as toggles, pickers and fields; memory, JVM flags (Aikar's flags by default), server icon.
+- **Console** with colours, command history (↑/↓) and quick actions (day, night, weather, save).
+- **Players:** online players (kick, ban, op, game mode), whitelist, operators, bans and IP bans. Lists can be edited while the server is stopped; UUIDs come from Mojang or are computed for offline mode.
+- **Mods and plugins from Modrinth:** search, one-click install with required dependencies, enable or disable, add your own `.jar` files.
+- **Modpacks (`.mrpack`):** from a file or straight from the Modrinth catalog. Core, version and mods are detected automatically; client-only mods are skipped.
+- **Worlds and backups:** live backups (save-off / save-all), scheduled backups with rotation, restore, world reset with a new seed, importing a singleplayer world.
+- **Playing with friends:** LAN and public address, automatic port forwarding over UPnP, CGNAT detection and tips.
+- **Monitoring:** CPU and memory, players online, uptime, auto-restart after a crash.
+- Menu bar icon, graceful shutdown of running servers on quit, English and Russian UI.
+
+## Screenshots
+
+| Home | Creating a server |
+|---|---|
+| ![Home screen](docs/screenshots/home.jpg) | ![Create a server](docs/screenshots/create.jpg) |
+| **Plugins from Modrinth** | **Server settings** |
+| ![Modrinth catalog](docs/screenshots/catalog.jpg) | ![Server settings](docs/screenshots/settings.jpg) |
+
+Each server gets its own pixel-art cover (dusk, plains, sunset forest, snowy taiga, desert, Nether, End, night):
+
+![Modded server overview](docs/screenshots/overview-modded.jpg)
+
+## Requirements
+
+- macOS 14 Sonoma or later (Apple Silicon or Intel)
+- To build: Xcode 15+ (Swift 5.10+)
+
+## Build and install
 
 ```bash
 ./scripts/build-app.sh
 ```
 
-Готовое приложение: `build/BlockHost.app`. Установка:
+The app is written to `build/BlockHost.app`. To install it:
 
 ```bash
 cp -R build/BlockHost.app /Applications/
 ```
 
-Приложение подписано ad-hoc. Если macOS при первом запуске ругается — правый клик → «Открыть».
+The build is signed ad hoc. If macOS refuses to open it the first time, right-click the app and
+choose Open (on macOS 15 and later: System Settings → Privacy & Security → Open Anyway).
 
-## Где лежат данные
+The Minecraft EULA is never accepted for you: BlockHost asks you to read and accept it before a
+server starts for the first time.
 
-- Серверы: `~/Library/Application Support/BlockHost/Servers/<имя>` (меняется в Настройках)
-- Java: `~/Library/Application Support/BlockHost/Java/<версия>`
-- Настройки BlockHost для сервера: `blockhost.json` в папке сервера
+## Where data lives
 
-## Служебные команды (для разработки)
+- Servers: `~/Library/Application Support/BlockHost/Servers/<name>` (can be changed in Settings)
+- Java runtimes: `~/Library/Application Support/BlockHost/Java/<version>`
+- Per-server BlockHost settings: `blockhost.json` in the server folder
+
+## Development
+
+The binary has a few command-line modes for testing without the UI:
 
 ```bash
-.build/debug/BlockHost --versions paper          # список версий ядра
-.build/debug/BlockHost --install fabric 1.21.11 /tmp/srv   # установка без интерфейса
-.build/debug/BlockHost --mrpack-plan pack.mrpack # разбор модпака
+swift build
+.build/debug/BlockHost --versions paper                  # list versions of a core
+.build/debug/BlockHost --install fabric 1.21.11 /tmp/srv # install a server without the UI
+.build/debug/BlockHost --mrpack-plan pack.mrpack         # inspect a modpack
+.build/debug/BlockHost --render-banners /tmp/banners     # render every pixel-art cover to PNG
 ```
 
-## Структура
+To try the UI on a separate set of servers or in another language without touching your
+settings, pass user defaults on launch:
+
+```bash
+open -n build/BlockHost.app --args -serversRoot /tmp/demo-servers -appLanguage en
+```
+
+### Project layout
 
 ```
 Sources/BlockHost/
-  App/        точка входа, AppStore (список серверов, создание/установка), CLI
-  Core/       модели, локализация, пути
-  Services/   версии ядер, установщик, Java, процесс сервера, Modrinth, mrpack, бэкапы, игроки, сеть/UPnP
-  UI/         тема и компоненты, боковая панель, вкладки сервера, мастер создания, настройки
+  App/        entry point, AppStore (server list, creating and installing), CLI
+  Core/       models, localization, paths
+  Services/   core versions, installer, Java, server process, Modrinth, mrpack, backups, players, network/UPnP
+  UI/         theme and components, sidebar, server tabs, create wizard, settings
 ```
 
-BlockHost не связан с Mojang Studios или Microsoft. Minecraft — товарный знак Mojang Studios.
+## License
+
+[MIT](LICENSE)
+
+BlockHost is not affiliated with Mojang Studios or Microsoft. Minecraft is a trademark of Mojang
+Studios. The app ships no Minecraft code or assets: server files are downloaded from their official
+sources on your machine.

@@ -123,7 +123,7 @@ struct ConsoleTextView: NSViewRepresentable {
 
         private lazy var attrs: [ConsoleLine.Level: [NSAttributedString.Key: Any]] = {
             func a(_ hex: UInt32) -> [NSAttributedString.Key: Any] { [.font: font, .foregroundColor: NSColor(Color(hex: hex))] }
-            return [.info: a(0xD0D0D2), .warn: a(0xF2C94C), .error: a(0xFF6B6B), .command: a(0x6CB6FF), .system: a(0x8BD46B)]
+            return [.info: a(0xD5E0D7), .warn: a(0xF2C94C), .error: a(0xFF6B6B), .command: a(0x6CB6FF), .system: a(0x6BDB5A)]
         }()
 
         func attach(textView: NSTextView, scroll: NSScrollView, rt: ServerRuntime) {

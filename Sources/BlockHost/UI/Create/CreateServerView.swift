@@ -56,18 +56,31 @@ struct CreateServerView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(tr("Новый сервер", "New server")).font(.system(size: 24, weight: .heavy))
-            HStack(spacing: 26) {
-                TabButton(title: tr("С нуля", "From scratch"), selected: source == .fresh) { source = .fresh }
-                TabButton(title: tr("Модпак из файла (.mrpack)", "Modpack file (.mrpack)"), selected: source == .mrpackFile) { source = .mrpackFile }
-                TabButton(title: tr("Модпаки Modrinth", "Modrinth modpacks"), selected: source == .modrinthPack) { source = .modrinthPack }
-                Spacer()
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                Eyebrow(tr("Новый сервер", "New server"), tr("шаг 1 из 1", "step 1 of 1"))
+                Text(tr("Создать сервер", "Create a server"))
+                    .font(.display(28)).tracking(-0.7)
+                    .shadow(color: .black.opacity(0.35), radius: 8)
+            }
+            TabStrip {
+                PillTab(title: tr("С нуля", "From scratch"), icon: "sparkles", selected: source == .fresh) { source = .fresh }
+                PillTab(title: tr("Модпак из файла", "Modpack file"), icon: "doc.zipper", selected: source == .mrpackFile) { source = .mrpackFile }
+                PillTab(title: tr("Модпаки Modrinth", "Modrinth modpacks"), icon: "square.grid.2x2", selected: source == .modrinthPack) { source = .modrinthPack }
             }
         }
         .padding(.horizontal, 28)
-        .padding(.top, 30)
-        .background(Theme.header)
+        .padding(.top, 34)
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(alignment: .top) {
+            ZStack(alignment: .top) {
+                PixelBanner(seed: 7, biome: core.defaultBiome).frame(height: 190).opacity(0.55)
+                LinearGradient(colors: [Color.black.opacity(0.45), .clear], startPoint: .top, endPoint: .bottom).frame(height: 150)
+            }
+            .frame(height: 190, alignment: .top)
+        }
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
     }
 
     // MARK: С нуля
@@ -99,7 +112,7 @@ struct CreateServerView: View {
                     }
                 }
                 SettingRow(title: tr("Показывать снапшоты и пре-релизы", "Show snapshots and pre-releases")) {
-                    Toggle("", isOn: $snapshots).toggleStyle(.switch).tint(Theme.green).labelsHidden()
+                    Toggle("", isOn: $snapshots).toggleStyle(.switch).tint(Theme.accent).labelsHidden()
                 }
                 if core.hasLoaderVersion {
                     SettingRow(title: tr("Версия \(core.displayName)", "\(core.displayName) version"), help: tr("Рекомендуемая выбрана автоматически", "Recommended one is preselected")) {
@@ -164,7 +177,7 @@ struct CreateServerView: View {
         }
         .padding(12)
         .background(Theme.field)
-        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
     }
 
     private func pickMrpack() {
@@ -193,9 +206,9 @@ struct CreateServerView: View {
                 Image(systemName: "magnifyingglass").foregroundStyle(Theme.textMuted)
                 TextField(tr("Поиск модпаков", "Search modpacks"), text: $packQuery).textFieldStyle(.plain)
             }
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(Theme.field)
-            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Theme.border))
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.field))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Theme.border))
             .onChange(of: packQuery) { _, _ in
                 packSearchTask?.cancel()
                 packSearchTask = Task {
@@ -223,7 +236,7 @@ struct CreateServerView: View {
                 }
                 .padding(12)
                 .background(Theme.field)
-                .clipShape(RoundedRectangle(cornerRadius: 4))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
             } else {
                 LazyVStack(spacing: 6) {
                     if packLoading { ProgressView().padding() }
@@ -240,8 +253,8 @@ struct CreateServerView: View {
                                 Image(systemName: "chevron.right").foregroundStyle(Theme.textMuted)
                             }
                             .padding(10)
-                            .background(Theme.panelLight.opacity(0.5))
-                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                            .background(Color.white.opacity(0.035))
+                            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -282,7 +295,7 @@ struct CreateServerView: View {
                 HStack {
                     Slider(value: Binding(get: { Double(memoryMB) }, set: { memoryMB = Int($0 / 256) * 256 }),
                            in: 1024...Double(max(2048, min(65536, ProcessStats.physicalMemoryMB - 1024))), step: 256)
-                        .tint(Theme.green).frame(width: 220)
+                        .tint(Theme.accent).frame(width: 220)
                     Text(formatMB(memoryMB)).font(.system(size: 13, weight: .bold).monospacedDigit()).frame(width: 64, alignment: .trailing)
                 }
             }
@@ -313,16 +326,16 @@ struct CreateServerView: View {
                 TextField("", value: $settings.port, format: .number.grouping(.never)).textFieldStyle(.mc).frame(width: 100)
             }
             SettingRow(title: tr("Только лицензия", "Online mode (licensed only)"), help: tr("Выключите, если друзья играют через пиратские лаунчеры", "Turn off if friends use non-premium launchers")) {
-                Toggle("", isOn: $settings.onlineMode).toggleStyle(.switch).tint(Theme.green).labelsHidden()
+                Toggle("", isOn: $settings.onlineMode).toggleStyle(.switch).tint(Theme.accent).labelsHidden()
             }
             Divider().overlay(Color.white.opacity(0.05))
             HStack(spacing: 8) {
                 Toggle(isOn: $eula) {
-                    Text(tr("Я принимаю ", "I accept the ")) + Text(tr("лицензионное соглашение Minecraft (EULA)", "Minecraft EULA")).foregroundColor(Theme.blue)
+                    Text(tr("Я принимаю ", "I accept the ")) + Text(tr("лицензионное соглашение Minecraft (EULA)", "Minecraft EULA")).foregroundColor(Theme.link)
                 }
                 .toggleStyle(.checkbox)
                 Link(destination: URL(string: "https://aka.ms/MinecraftEULA")!) { Image(systemName: "arrow.up.right.square") }
-                    .foregroundStyle(Theme.blue)
+                    .foregroundStyle(Theme.link)
             }
         }
     }
@@ -346,14 +359,14 @@ struct CreateServerView: View {
             }
             Spacer()
             Button(creating ? tr("Подготовка…", "Preparing…") : tr("Создать сервер", "Create server"), action: create)
-                .buttonStyle(PlayButtonStyle(kind: .green))
+                .buttonStyle(PlayButtonStyle(kind: .accent))
                 .disabled(!canCreate)
             Spacer()
         }
         .padding(.horizontal, 28)
-        .frame(height: 92)
-        .background(Theme.panel)
-        .overlay(alignment: .top) { Rectangle().fill(Color.black.opacity(0.45)).frame(height: 1) }
+        .frame(height: 86)
+        .background(Theme.sidebar.opacity(0.9))
+        .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
     }
 
     private func create() {
@@ -397,21 +410,30 @@ struct CoreCard: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                CoreBlockIcon(core: core, size: 42)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(core.displayName).font(.system(size: 14.5, weight: .bold)).foregroundStyle(.white)
-                    Text(core.summary).font(.system(size: 11.5)).foregroundStyle(Theme.textMuted).lineLimit(2)
-                    if let k = core.contentKind {
-                        Text(k.title.uppercased()).font(.system(size: 9.5, weight: .heavy)).tracking(0.8).foregroundStyle(Theme.greenLight)
+                CoreBlockIcon(core: core, size: 40)
+                    .frame(width: 50, height: 50)
+                    .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Color.white.opacity(0.05)))
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(core.displayName).font(.system(size: 14.5, weight: .semibold)).foregroundStyle(Theme.text)
+                        if let k = core.contentKind {
+                            Text(k.title.uppercased()).font(.mono(9.5)).tracking(1).foregroundStyle(selected ? Theme.accentText : Theme.textMuted)
+                        }
                     }
+                    Text(core.summary).font(.system(size: 11.5)).foregroundStyle(Theme.textMuted).lineLimit(2)
                 }
                 Spacer(minLength: 0)
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 15))
+                    .foregroundStyle(selected ? Theme.accent : Theme.textMuted.opacity(0.5))
             }
             .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
-            .background(selected ? Theme.sidebarSelected : (hover ? Theme.panelLight : Theme.field))
-            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(selected ? Color.white : Color.white.opacity(0.05), lineWidth: selected ? 2 : 1))
-            .clipShape(RoundedRectangle(cornerRadius: 4))
+            .frame(maxWidth: .infinity, minHeight: 78, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: Theme.radius)
+                .fill(selected ? Theme.accent.opacity(0.12) : (hover ? Color.white.opacity(0.05) : Color.white.opacity(0.025))))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radius)
+                .strokeBorder(selected ? Theme.accent.opacity(0.7) : Theme.hairline, lineWidth: selected ? 1.5 : 1))
+            .shadow(color: selected ? Theme.accent.opacity(0.25) : .clear, radius: 12)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

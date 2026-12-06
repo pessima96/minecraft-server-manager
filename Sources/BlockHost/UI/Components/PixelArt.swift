@@ -23,197 +23,293 @@ private func shade(_ c: Color, _ amount: Double) -> Color {
 }
 
 // MARK: - Процедурный пиксельный пейзаж (оригинальная графика, без ассетов Mojang)
+//
+// Плавное небо, звёзды, полосатое ретро-солнце,
+// несколько слоёв холмов-силуэтов «ступеньками» с воздушной перспективой.
 
 struct PixelBanner: View {
     let seed: UInt64
     let biome: BannerBiome
+    /// Цвет, в который картинка плавно уходит снизу (обычно фон окна).
+    var fadeTo: Color? = Theme.content
+    /// Положение солнца/луны по горизонтали (0…1); nil — по умолчанию, в просвете между колонками «Обзора».
+    var sunX: Double? = nil
 
     var body: some View {
         Canvas(rendersAsynchronously: true) { ctx, size in
-            PixelBanner.draw(ctx: ctx, size: size, seed: seed, biome: biome)
+            PixelBanner.draw(ctx: ctx, size: size, seed: seed, biome: biome, fadeTo: fadeTo, sunX: sunX)
         }
         .drawingGroup()
+        .clipped()
+        .accessibilityHidden(true)
     }
 
-    private struct Palette {
-        var skyTop: Color, skyBottom: Color
-        var top: Color, sub: Color, deep: Color
-        var liquid: Color?
-        var stars = false, clouds = true, sun: Color? = Color(hex: 0xFFF3A0)
-        var trees: (trunk: Color, leaves: Color)?
-        var cactus = false, pillars = false
+    enum Sun { case none, striped(top: UInt32, bottom: UInt32, y: Double, r: Double), disc(UInt32, y: Double, r: Double), moon(y: Double) }
+
+    struct Scene {
+        var sky: [UInt32]
+        var sun: Sun
+        var stars: Double = 0
+        var cloud: (UInt32, Double)?
+        var layers: [UInt32]
+        var rim: UInt32?
+        var trees: UInt32?
+        var treeDensity = 0.12
+        var spruce = false
+        var snowCaps = false
+        var cactus = false
+        var pillars = false
+        var embers = false
+        var horizon: Double = 0.6
     }
 
-    private static func palette(_ b: BannerBiome) -> Palette {
+    static func scene(_ b: BannerBiome) -> Scene {
         switch b {
+        case .dusk:
+            return Scene(sky: [0x06100B, 0x0C2318, 0x1C4A33, 0x5E8C4E, 0xD9C77A],
+                         sun: .striped(top: 0xFFF1A8, bottom: 0xF2B65E, y: 0.52, r: 0.17), stars: 1,
+                         cloud: (0x7FB07A, 0.4), layers: [0x3E6E45, 0x2A5233, 0x183823, 0x0B1E12],
+                         rim: 0x5CA650, trees: 0x0B1E12, treeDensity: 0.08)
         case .plains:
-            return Palette(skyTop: Color(hex: 0x6FA8FF), skyBottom: Color(hex: 0xBFE0FF), top: Color(hex: 0x5FA83A), sub: Color(hex: 0x8A5A35), deep: Color(hex: 0x7D7D7D),
-                           liquid: Color(hex: 0x3A6FE0), trees: (Color(hex: 0x6B4F2A), Color(hex: 0x3F8F2A)))
+            return Scene(sky: [0x2C4FA6, 0x4F7FD9, 0x8DB6EE, 0xCFE3F5, 0xF6E2C2],
+                         sun: .disc(0xFFF6CF, y: 0.3, r: 0.06), cloud: (0xFFFFFF, 0.75),
+                         layers: [0x8FB3C9, 0x6E9F8A, 0x4E8A4A, 0x2F6A2C], rim: 0x7BCB55, trees: 0x2A5A26, treeDensity: 0.12)
         case .forest:
-            return Palette(skyTop: Color(hex: 0x4A3E8F), skyBottom: Color(hex: 0xF29A5C), top: Color(hex: 0x4E8F30), sub: Color(hex: 0x7A4E2E), deep: Color(hex: 0x6B6B70),
-                           liquid: Color(hex: 0x2E5BB8), sun: Color(hex: 0xFFB35C), trees: (Color(hex: 0x5A3F22), Color(hex: 0x2F6E25)))
+            return Scene(sky: [0x0B1510, 0x22301F, 0x6E5A32, 0xE0824A, 0xFFC27A],
+                         sun: .striped(top: 0xFFE29A, bottom: 0xFF8A4C, y: 0.5, r: 0.15), stars: 0.35,
+                         cloud: (0xE8A070, 0.4), layers: [0x7A6A42, 0x4E5232, 0x2A3A24, 0x0F1B12],
+                         rim: 0x2F5A2E, trees: 0x10180F, treeDensity: 0.3)
         case .snowy:
-            return Palette(skyTop: Color(hex: 0x8FB2D9), skyBottom: Color(hex: 0xDDE8F2), top: Color(hex: 0xF4F8FB), sub: Color(hex: 0x7C5A3C), deep: Color(hex: 0x76797E),
-                           liquid: Color(hex: 0x8FB8E8), sun: Color(hex: 0xFFFBE0), trees: (Color(hex: 0x4A3520), Color(hex: 0x2C4A33)))
+            return Scene(sky: [0x24345E, 0x4E6DA8, 0x9DBBE0, 0xDCE8F5, 0xF2F6FB],
+                         sun: .disc(0xFFFBEA, y: 0.3, r: 0.055), cloud: (0xFFFFFF, 0.6),
+                         layers: [0xB9C9E2, 0x96AACB, 0x6E86AE, 0x3E5376], rim: 0xF4F8FC, trees: 0x22392F,
+                         treeDensity: 0.22, spruce: true, snowCaps: true)
         case .desert:
-            return Palette(skyTop: Color(hex: 0x5C9BEB), skyBottom: Color(hex: 0xF5DDA8), top: Color(hex: 0xE6D08E), sub: Color(hex: 0xD4B26E), deep: Color(hex: 0xB89A5E),
-                           liquid: nil, clouds: false, cactus: true)
+            return Scene(sky: [0x24448F, 0x4F7FD0, 0x9EC0E8, 0xF2D6A2, 0xF7B77A],
+                         sun: .disc(0xFFF1C2, y: 0.3, r: 0.07),
+                         layers: [0xE9C58A, 0xDDAA6A, 0xC98E4E, 0xA9703A], rim: 0xF3D59A, trees: 0x4E8C2E, treeDensity: 0.09, cactus: true)
         case .nether:
-            return Palette(skyTop: Color(hex: 0x2A0A0A), skyBottom: Color(hex: 0x7A2418), top: Color(hex: 0x8E2F2F), sub: Color(hex: 0x6E2222), deep: Color(hex: 0x4A1717),
-                           liquid: Color(hex: 0xF07A1A), clouds: false, sun: nil)
+            return Scene(sky: [0x120303, 0x2E0707, 0x5C1209, 0x9E2A12, 0xD9551C],
+                         sun: .none, layers: [0x6E1E1E, 0x521616, 0x380E0E, 0x200606],
+                         rim: 0xA8332A, embers: true, horizon: 0.55)
         case .end:
-            return Palette(skyTop: Color(hex: 0x0E0818), skyBottom: Color(hex: 0x2E1F45), top: Color(hex: 0xDCD9A0), sub: Color(hex: 0xC9C58A), deep: Color(hex: 0xAEAA72),
-                           liquid: nil, stars: true, clouds: false, sun: nil, pillars: true)
+            return Scene(sky: [0x05030A, 0x0E0820, 0x1E1240, 0x34205E, 0x4C2E78],
+                         sun: .none, stars: 1.4, layers: [0x3A3060, 0x2C2550, 0xBDB77E, 0xDCD69A],
+                         rim: 0xEDE8B4, pillars: true, horizon: 0.62)
         case .night:
-            return Palette(skyTop: Color(hex: 0x070B1E), skyBottom: Color(hex: 0x1C2850), top: Color(hex: 0x2F5A25), sub: Color(hex: 0x4E3420), deep: Color(hex: 0x45464B),
-                           liquid: Color(hex: 0x1C3470), stars: true, sun: Color(hex: 0xE8ECF5), trees: (Color(hex: 0x3A2A18), Color(hex: 0x1F4A1C)))
+            return Scene(sky: [0x03050D, 0x08102A, 0x14214D, 0x2A3F78, 0x46609A],
+                         sun: .moon(y: 0.27), stars: 1.2, cloud: (0x5A6FA8, 0.25),
+                         layers: [0x34467A, 0x25335C, 0x182543, 0x0B1224], rim: 0x2F4A7A, trees: 0x0A1020, treeDensity: 0.14)
         }
     }
 
-    static func draw(ctx: GraphicsContext, size: CGSize, seed: UInt64, biome: BannerBiome) {
+    static func draw(ctx: GraphicsContext, size: CGSize, seed: UInt64, biome: BannerBiome, fadeTo: Color?, sunX sunPos: Double? = nil) {
         var rng = SplitMix64(seed)
-        let pal = palette(biome)
-        let b = min(26, max(10, (size.height / 16).rounded()))
-        let cols = Int(size.width / b) + 2
-        let rows = Int(size.height / b) + 1
+        let sc = scene(biome)
+        let W = size.width, H = size.height
+        guard W > 4, H > 4 else { return }
+        // Размер «пикселя» сцены
+        let p = max(3, min(7, (H / 90).rounded()))
+        func px(_ v: CGFloat) -> CGFloat { (v / p).rounded() * p }
+        func rect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ c: Color) {
+            ctx.fill(Path(CGRect(x: x, y: y, width: w, height: h)), with: .color(c))
+        }
+        let horizonY = H * sc.horizon
 
         // Небо
+        let stops = sc.sky.enumerated().map { Gradient.Stop(color: Color(hex: $0.element), location: Double($0.offset) / Double(max(1, sc.sky.count - 1))) }
         ctx.fill(Path(CGRect(origin: .zero, size: size)),
-                 with: .linearGradient(Gradient(colors: [pal.skyTop, pal.skyBottom]), startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height * 0.75)))
+                 with: .linearGradient(Gradient(stops: stops), startPoint: .zero, endPoint: CGPoint(x: 0, y: horizonY + H * 0.12)))
 
-        if pal.stars {
-            for _ in 0..<Int(size.width / 9) {
-                let x = rng.double() * size.width, y = rng.double() * size.height * 0.6
-                let s = rng.double() < 0.2 ? 3.0 : 2.0
-                ctx.fill(Path(CGRect(x: x, y: y, width: s, height: s)), with: .color(.white.opacity(0.4 + rng.double() * 0.6)))
-            }
-        }
-        if let sun = pal.sun {
-            let s = b * 2.6
-            let x = size.width * (0.62 + rng.double() * 0.25), y = size.height * 0.12
-            ctx.fill(Path(CGRect(x: x - s * 0.25, y: y - s * 0.25, width: s * 1.5, height: s * 1.5)), with: .color(sun.opacity(0.18)))
-            ctx.fill(Path(CGRect(x: x, y: y, width: s, height: s)), with: .color(sun))
-        }
-        if pal.clouds {
-            for _ in 0..<max(3, cols / 12) {
-                let cx = rng.double() * size.width, cy = size.height * (0.06 + rng.double() * 0.22)
-                let w = Int(4 + rng.int(0...6)), h = 1 + rng.int(0...1)
-                for i in 0..<w {
-                    for j in 0..<h where !(j == h - 1 && (i == 0 || i == w - 1) && h > 1) {
-                        ctx.fill(Path(CGRect(x: cx + CGFloat(i) * b, y: cy + CGFloat(j) * b * 0.8, width: b, height: b * 0.8)),
-                                 with: .color(.white.opacity(biome == .night ? 0.12 : 0.85)))
-                    }
+        // Звёзды: точки и «крестики»
+        if sc.stars > 0 {
+            let count = Int(Double(W * H) / 9000 * sc.stars)
+            let sp = max(2, (p * 0.5).rounded())
+            for _ in 0..<count {
+                let x = (rng.double() * W / sp).rounded() * sp, y = (rng.double() * horizonY * 0.85 / sp).rounded() * sp
+                let a = 0.2 + rng.double() * 0.65 * (1 - Double(y / horizonY) * 0.6)
+                if rng.double() < 0.05 {
+                    rect(x - sp, y, sp * 3, sp, .white.opacity(a * 0.5))
+                    rect(x, y - sp, sp, sp * 3, .white.opacity(a * 0.5))
+                    rect(x, y, sp, sp, .white.opacity(min(1, a * 1.3)))
+                } else {
+                    rect(x, y, sp, sp, .white.opacity(a * (rng.double() < 0.3 ? 1 : 0.6)))
                 }
             }
         }
 
-        // Рельеф: сумма синусоид со случайными фазами
-        let p1 = rng.double() * 6.28, p2 = rng.double() * 6.28, p3 = rng.double() * 6.28
-        let base = Double(rows) * 0.58
-        var heights: [Int] = []
-        for c in 0..<cols {
-            let x = Double(c)
-            let h = base + sin(x * 0.11 + p1) * 2.4 + sin(x * 0.27 + p2) * 1.2 + sin(x * 0.05 + p3) * 2.8
-            heights.append(Int(h.rounded()))
-        }
-        let seaLevel = Int(base + 2.2)
-
-        // Колонны Энда
-        if pal.pillars {
-            for _ in 0..<max(2, cols / 14) {
-                let c = rng.int(0...(cols - 1))
-                let top = max(2, heights[c] - rng.int(5...9))
-                for r in top..<heights[c] {
-                    for dx in 0..<2 {
-                        ctx.fill(Path(CGRect(x: CGFloat(c + dx) * b, y: CGFloat(r) * b, width: b, height: b)), with: .color(Color(hex: 0x15101F)))
-                    }
+        // Солнце / луна
+        let sunJitter = rng.double()
+        let sunX = W * (sunPos ?? (0.5 + sunJitter * 0.07))
+        switch sc.sun {
+        case .none: break
+        case .striped(let top, let bottom, let yf, let rf):
+            let r = px(min(W, H) * rf), cy = H * yf
+            ctx.fill(Path(ellipseIn: CGRect(x: sunX - r * 2.4, y: cy - r * 2.4, width: r * 4.8, height: r * 4.8)),
+                     with: .radialGradient(Gradient(colors: [Color(hex: top).opacity(0.35), .clear]), center: CGPoint(x: sunX, y: cy), startRadius: r * 0.6, endRadius: r * 2.4))
+            var y = -r
+            var band = 0
+            while y < r {
+                let half = px(sqrt(max(0, r * r - (y + p / 2) * (y + p / 2))))
+                let t = Double((y + r) / (2 * r))
+                // Полосы в нижней половине, как у ретро-заката
+                let gap: Bool = {
+                    guard t > 0.3 else { return false }
+                    let k = Int((t - 0.3) * 10)
+                    return band % max(2, 5 - k) == 0
+                }()
+                if !gap && half > 0 {
+                    rect(sunX - half, cy + y, half * 2, p, mix(top, bottom, t))
                 }
-                ctx.fill(Path(CGRect(x: CGFloat(c) * b + b * 0.6, y: CGFloat(top - 1) * b + b * 0.3, width: b * 0.8, height: b * 0.8)), with: .color(Color(hex: 0xE58BFF)))
+                y += p
+                band += 1
+            }
+        case .disc(let c, let yf, let rf):
+            let r = px(min(W, H) * rf), cy = H * yf
+            ctx.fill(Path(ellipseIn: CGRect(x: sunX - r * 3, y: cy - r * 3, width: r * 6, height: r * 6)),
+                     with: .radialGradient(Gradient(colors: [Color(hex: c).opacity(0.45), .clear]), center: CGPoint(x: sunX, y: cy), startRadius: r * 0.5, endRadius: r * 3))
+            rect(sunX - r, cy - r, r * 2, r * 2, Color(hex: c))
+            rect(sunX - r - p, cy - r + p, p, r * 2 - 2 * p, Color(hex: c).opacity(0.6))
+            rect(sunX + r, cy - r + p, p, r * 2 - 2 * p, Color(hex: c).opacity(0.6))
+        case .moon(let yf):
+            let r = px(min(W, H) * 0.045), cy = H * yf
+            ctx.fill(Path(ellipseIn: CGRect(x: sunX - r * 3, y: cy - r * 3, width: r * 6, height: r * 6)),
+                     with: .radialGradient(Gradient(colors: [Color(hex: 0xC8D4FF).opacity(0.25), .clear]), center: CGPoint(x: sunX, y: cy), startRadius: r * 0.5, endRadius: r * 3))
+            rect(sunX - r, cy - r, r * 2, r * 2, Color(hex: 0xE6EBF7))
+            for _ in 0..<4 {
+                let cx = sunX - r + px(rng.double() * r * 1.5), cyy = cy - r + px(rng.double() * r * 1.5)
+                rect(cx, cyy, p * 2, p * 2, Color(hex: 0xBFC7DD))
             }
         }
 
-        for c in 0..<cols {
-            let h = heights[c]
-            let x = CGFloat(c) * b
-            for r in h..<rows {
-                let depth = r - h
-                var color = depth == 0 ? pal.top : (depth < 4 ? pal.sub : pal.deep)
-                if biome == .desert && depth >= 3 { color = pal.deep }
-                color = shade(color, (rng.double() - 0.5) * 0.16)
-                let rect = CGRect(x: x, y: CGFloat(r) * b, width: b + 0.5, height: b + 0.5)
-                ctx.fill(Path(rect), with: .color(color))
-                // «Пиксели» текстуры
-                let q = b / 4
-                for _ in 0..<3 {
-                    let px = x + CGFloat(rng.int(0...3)) * q, py = CGFloat(r) * b + CGFloat(rng.int(0...3)) * q
-                    ctx.fill(Path(CGRect(x: px, y: py, width: q, height: q)), with: .color(shade(color, -0.18 + rng.double() * 0.1)))
+        // Облака-полосы
+        if let (cc, ca) = sc.cloud {
+            let n = 3 + Int(W / 320)
+            for _ in 0..<n {
+                let cy = px(H * (0.12 + rng.double() * (sc.horizon - 0.2)))
+                let cx = px(rng.double() * W)
+                let rows = 2 + rng.int(0...2)
+                var w = px(W * (0.08 + rng.double() * 0.14))
+                for r in 0..<rows {
+                    let off = px(CGFloat(rng.double() - 0.5) * w * 0.4)
+                    rect(cx + off, cy + CGFloat(r) * p, w, p, Color(hex: cc).opacity(ca * (1 - Double(r) * 0.18)))
+                    w = px(w * (0.6 + CGFloat(rng.double()) * 0.35))
                 }
-                if depth == 0 && (biome == .plains || biome == .forest || biome == .night) {
-                    // Свисающая трава на боку блока
-                    ctx.fill(Path(CGRect(x: x, y: CGFloat(r) * b + b * 0.75, width: b, height: b * 0.25)), with: .color(shade(pal.sub, -0.05)))
-                    for i in 0..<4 where rng.double() < 0.5 {
-                        ctx.fill(Path(CGRect(x: x + CGFloat(i) * q, y: CGFloat(r) * b + b * 0.75, width: q, height: q)), with: .color(shade(pal.top, -0.1)))
-                    }
-                }
-                if depth > 5 && biome != .nether && biome != .end && biome != .desert && rng.double() < 0.035 {
-                    // Руда
-                    let ore: Color = [Color(hex: 0x2B2B2B), Color(hex: 0xD8AF93), Color(hex: 0x5DE6E8), Color(hex: 0xF5DA2A)][rng.int(0...3)]
-                    ctx.fill(Path(CGRect(x: x + q, y: CGFloat(r) * b + q, width: q * 2, height: q)), with: .color(ore))
-                }
-                if biome == .nether && depth > 1 && rng.double() < 0.02 {
-                    ctx.fill(Path(CGRect(x: x + q, y: CGFloat(r) * b + q, width: q * 2, height: q * 2)), with: .color(Color(hex: 0xF6D77A)))
-                }
-            }
-            // Вода/лава
-            if let liquid = pal.liquid, h > seaLevel {
-                for r in seaLevel..<h {
-                    ctx.fill(Path(CGRect(x: x, y: CGFloat(r) * b, width: b + 0.5, height: b + 0.5)), with: .color(liquid.opacity(biome == .nether ? 1 : 0.85)))
-                }
-                ctx.fill(Path(CGRect(x: x, y: CGFloat(seaLevel) * b, width: b, height: 2)), with: .color(.white.opacity(0.25)))
             }
         }
 
-        // Деревья и кактусы
-        var c = 2
-        while c < cols - 3 {
-            let h = heights[c]
-            if h <= seaLevel {
-                if let t = pal.trees, rng.double() < (biome == .forest ? 0.35 : 0.14) {
-                    let trunk = 3 + rng.int(0...2)
-                    for i in 1...trunk {
-                        ctx.fill(Path(CGRect(x: CGFloat(c) * b, y: CGFloat(h - i) * b, width: b, height: b)), with: .color(shade(t.trunk, (rng.double() - 0.5) * 0.15)))
-                    }
-                    let topRow = h - trunk
-                    let spruce = biome == .snowy
-                    for dy in -2...0 {
-                        let half = spruce ? (dy == -2 ? 0 : (dy == -1 ? 1 : 2)) : (dy == -2 ? 1 : 2)
-                        for dx in -half...half {
-                            let lc = shade(t.leaves, (rng.double() - 0.5) * 0.25)
-                            ctx.fill(Path(CGRect(x: CGFloat(c + dx) * b, y: CGFloat(topRow + dy) * b, width: b, height: b)), with: .color(lc))
-                            if spruce && dy == -2 {
-                                ctx.fill(Path(CGRect(x: CGFloat(c + dx) * b, y: CGFloat(topRow + dy) * b, width: b, height: b * 0.3)), with: .color(.white.opacity(0.9)))
+        // Слои холмов
+        let skyEnd = Color(hex: sc.sky.last ?? 0)
+        let layerCount = sc.layers.count
+        for (i, hex) in sc.layers.enumerated() {
+            let depth = Double(i) / Double(max(1, layerCount - 1))         // 0 — дальний, 1 — ближний
+            let base = horizonY + H * CGFloat(0.02 + depth * 0.2)
+            let amp = H * CGFloat(0.05 + (1 - depth) * 0.07)
+            let colW = p * CGFloat(i < 2 ? 3 : 2)
+            let f1 = 0.004 + rng.double() * 0.004, f2 = 0.011 + rng.double() * 0.01
+            let ph1 = rng.double() * 6.28, ph2 = rng.double() * 6.28
+            let color = Color(hex: hex)
+            let flat = biome == .end && i >= 2
+            var heights: [CGFloat] = []
+            var x: CGFloat = 0
+            while x < W + colW {
+                let n = sin(Double(x) * f1 + ph1) * 0.65 + sin(Double(x) * f2 + ph2) * 0.35
+                let top = flat ? base + px(CGFloat(n) * amp * 0.25) : px(base - CGFloat(n) * amp)
+                heights.append(top)
+                rect(x, top, colW + 0.5, H - top + 1, color)
+                x += colW
+            }
+            // Воздушная дымка на дальних слоях
+            if depth < 0.99 {
+                let hazeTop = heights.min() ?? base
+                ctx.fill(Path(CGRect(x: 0, y: hazeTop, width: W, height: H - hazeTop)),
+                         with: .linearGradient(Gradient(colors: [skyEnd.opacity(0.22 * (1 - depth)), .clear]),
+                                               startPoint: CGPoint(x: 0, y: hazeTop), endPoint: CGPoint(x: 0, y: hazeTop + H * 0.25)))
+            }
+            // Кромка (трава/снег/подсветка) на ближних слоях
+            if let rim = sc.rim, i >= layerCount - 2 {
+                for (k, top) in heights.enumerated() {
+                    let rc = Color(hex: rim).opacity(i == layerCount - 1 ? 0.9 : 0.45)
+                    rect(CGFloat(k) * colW, top, colW + 0.5, p, rc)
+                    if sc.snowCaps && rng.double() < 0.5 { rect(CGFloat(k) * colW, top + p, colW, p, rc.opacity(0.6)) }
+                }
+            }
+            // Снежные шапки на дальних горах
+            if sc.snowCaps && i < 2 {
+                let peak = heights.min() ?? base
+                for (k, top) in heights.enumerated() where top < peak + amp * 0.5 {
+                    rect(CGFloat(k) * colW, top, colW + 0.5, p * 2, Color.white.opacity(0.7))
+                }
+            }
+            // Деревья, кактусы, колонны — на двух ближних слоях
+            if i >= layerCount - 2 {
+                var k = 2
+                while k < heights.count - 2 {
+                    let gx = CGFloat(k) * colW, top = heights[k]
+                    if let t = sc.trees, rng.double() < sc.treeDensity * (i == layerCount - 1 ? 1 : 0.6) {
+                        let tc = i == layerCount - 1 ? Color(hex: t) : mix(hex, t, 0.5)
+                        let scale: CGFloat = i == layerCount - 1 ? 1 : 0.7
+                        if sc.cactus {
+                            let hgt = px((p * 4 + CGFloat(rng.int(0...3)) * p) * scale)
+                            rect(gx, top - hgt, p * 2, hgt, tc)
+                            rect(gx - p * 2, top - hgt * 0.7, p * 2, p, tc)
+                            rect(gx - p * 2, top - hgt * 0.7 - p * 2, p, p * 2, tc)
+                        } else if sc.spruce {
+                            let tiers = 3 + rng.int(0...2)
+                            for t2 in 0..<tiers {
+                                let w = CGFloat(tiers - t2) * p * 2 * scale
+                                rect(gx + p - w / 2, top - CGFloat(t2 + 1) * p * 2 * scale, w, p * 2 * scale + 0.5, tc)
                             }
+                            rect(gx, top - p * 2, p * 2, p * 2, tc)
+                        } else {
+                            let trunk = px((p * 3 + CGFloat(rng.int(0...2)) * p) * scale)
+                            rect(gx, top - trunk, p * 2, trunk, tc)
+                            let cw = px(p * 7 * scale), ch = px(p * 5 * scale)
+                            rect(gx + p - cw / 2, top - trunk - ch + p, cw, ch, tc)
+                            rect(gx + p - cw / 2 + p, top - trunk - ch, cw - 2 * p, p, tc)
                         }
+                        k += 4
+                        continue
                     }
-                    c += 4
-                    continue
-                }
-                if pal.cactus && rng.double() < 0.12 {
-                    let hgt = 2 + rng.int(0...1)
-                    for i in 1...hgt {
-                        ctx.fill(Path(CGRect(x: CGFloat(c) * b + b * 0.1, y: CGFloat(h - i) * b, width: b * 0.8, height: b)), with: .color(shade(Color(hex: 0x4E8C2E), (rng.double() - 0.5) * 0.2)))
+                    if sc.pillars && i == layerCount - 2 && rng.double() < 0.07 {
+                        let hgt = px(H * CGFloat(0.12 + rng.double() * 0.16))
+                        rect(gx, top - hgt, p * 4, hgt, Color(hex: 0x120C1E))
+                        rect(gx + p, top - hgt - p * 2, p * 2, p * 2, Color(hex: 0xE58BFF))
+                        ctx.fill(Path(ellipseIn: CGRect(x: gx - p * 4, y: top - hgt - p * 7, width: p * 12, height: p * 12)),
+                                 with: .radialGradient(Gradient(colors: [Color(hex: 0xE58BFF).opacity(0.35), .clear]),
+                                                       center: CGPoint(x: gx + p * 2, y: top - hgt - p), startRadius: 1, endRadius: p * 6))
+                        k += 6
+                        continue
                     }
-                    c += 3
-                    continue
+                    k += 1
                 }
             }
-            c += 1
         }
 
-        // Затемнение снизу — для читаемости текста поверх
-        ctx.fill(Path(CGRect(origin: .zero, size: size)),
-                 with: .linearGradient(Gradient(colors: [.clear, .black.opacity(0.65)]),
-                                       startPoint: CGPoint(x: 0, y: size.height * 0.35), endPoint: CGPoint(x: 0, y: size.height)))
+        // Незер: искры и свечение лавы
+        if sc.embers {
+            ctx.fill(Path(CGRect(x: 0, y: H * 0.7, width: W, height: H * 0.3)),
+                     with: .linearGradient(Gradient(colors: [.clear, Color(hex: 0xFF6A1A).opacity(0.35)]), startPoint: CGPoint(x: 0, y: H * 0.7), endPoint: CGPoint(x: 0, y: H)))
+            for _ in 0..<Int(W / 14) {
+                let x = px(rng.double() * W), y = px(H * (0.15 + rng.double() * 0.7))
+                rect(x, y, p, p, Color(hex: rng.double() < 0.5 ? 0xFFB347 : 0xFF6A2A).opacity(0.5 + rng.double() * 0.5))
+            }
+        }
+
+        // Плавный уход в фон окна снизу
+        if let fadeTo {
+            ctx.fill(Path(CGRect(origin: .zero, size: size)),
+                     with: .linearGradient(Gradient(colors: [.clear, fadeTo.opacity(0.55), fadeTo]),
+                                           startPoint: CGPoint(x: 0, y: H * 0.55), endPoint: CGPoint(x: 0, y: H)))
+        }
+    }
+
+    private static func mix(_ a: UInt32, _ b: UInt32, _ t: Double) -> Color {
+        func ch(_ v: UInt32, _ s: UInt32) -> Double { Double((v >> s) & 0xFF) / 255 }
+        let t = min(1, max(0, t))
+        return Color(.sRGB, red: ch(a, 16) * (1 - t) + ch(b, 16) * t,
+                     green: ch(a, 8) * (1 - t) + ch(b, 8) * t,
+                     blue: ch(a, 0) * (1 - t) + ch(b, 0) * t, opacity: 1)
     }
 }
 
@@ -289,28 +385,19 @@ struct IsoBlock: View {
 /// Иконка приложения (рендерится в PNG командой --render-icon при сборке).
 struct AppIconView: View {
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 185, style: .continuous)
         ZStack {
-            RoundedRectangle(cornerRadius: 185, style: .continuous)
-                .fill(LinearGradient(colors: [Color(hex: 0x3A3B3E), Color(hex: 0x1A1A1C)], startPoint: .top, endPoint: .bottom))
-                .frame(width: 824, height: 824)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 185, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 6)
-                        .frame(width: 824, height: 824)
-                )
-                .shadow(color: .black.opacity(0.4), radius: 20, y: 10)
-            IsoBlock(top: Color(hex: 0x5FA83A), side: Color(hex: 0x8A5A35), topStrip: Color(hex: 0x5FA83A), seed: 7)
-                .frame(width: 560, height: 560)
-                .offset(y: -20)
-            // «Индикаторы сервера»
-            HStack(spacing: 18) {
-                ForEach(0..<3) { i in
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(i == 0 ? Color(hex: 0x5DD141) : Color(hex: 0x5DD141).opacity(0.35))
-                        .frame(width: 46, height: 22)
-                }
+            Canvas { ctx, size in
+                PixelBanner.draw(ctx: ctx, size: size, seed: 11, biome: .dusk, fadeTo: Color(hex: 0x090E0B))
             }
-            .offset(y: 320)
+            .frame(width: 824, height: 824)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Color.white.opacity(0.1), lineWidth: 6))
+            .shadow(color: .black.opacity(0.45), radius: 22, y: 12)
+            IsoBlock(top: Color(hex: 0x6CC04A), side: Color(hex: 0x8A5A35), topStrip: Color(hex: 0x6CC04A), seed: 7)
+                .frame(width: 470, height: 470)
+                .shadow(color: Color(hex: 0x9BE68F).opacity(0.5), radius: 40)
+                .offset(y: 30)
         }
         .frame(width: 1024, height: 1024)
     }

@@ -52,7 +52,7 @@ enum ServerCore: String, Codable, CaseIterable, Identifiable {
 
     var defaultBiome: BannerBiome {
         switch self {
-        case .vanilla: return .plains
+        case .vanilla: return .dusk
         case .paper: return .forest
         case .purpur: return .end
         case .fabric: return .snowy
@@ -70,10 +70,11 @@ enum ContentKind {
 }
 
 enum BannerBiome: String, Codable, CaseIterable, Identifiable {
-    case plains, forest, snowy, desert, nether, end, night
+    case dusk, plains, forest, snowy, desert, nether, end, night
     var id: String { rawValue }
     var title: String {
         switch self {
+        case .dusk: return tr("Сумерки", "Dusk")
         case .plains: return tr("Равнины", "Plains")
         case .forest: return tr("Лес на закате", "Sunset forest")
         case .snowy: return tr("Заснеженная тайга", "Snowy taiga")
@@ -157,7 +158,7 @@ struct ServerConfig: Codable, Identifiable, Equatable {
         backupKeep = try c.decodeIfPresent(Int.self, forKey: .backupKeep) ?? 10
         backupIncludeAll = try c.decodeIfPresent(Bool.self, forKey: .backupIncludeAll) ?? false
         upnpOnStart = try c.decodeIfPresent(Bool.self, forKey: .upnpOnStart) ?? false
-        biome = try c.decodeIfPresent(BannerBiome.self, forKey: .biome)
+        biome = try? c.decodeIfPresent(BannerBiome.self, forKey: .biome)
         modpackName = try c.decodeIfPresent(String.self, forKey: .modpackName)
         createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
     }

@@ -11,12 +11,21 @@ struct AppSettingsView: View {
     var body: some View {
         @Bindable var store = store
         VStack(spacing: 0) {
-            VStack(alignment: .leading) {
-                Text(tr("Настройки", "Settings")).font(.system(size: 24, weight: .heavy))
+            VStack(alignment: .leading, spacing: 6) {
+                Eyebrow("BlockHost", tr("приложение", "application"))
+                Text(tr("Настройки", "Settings")).font(.display(28)).tracking(-0.7)
+                    .shadow(color: .black.opacity(0.35), radius: 8)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 28).padding(.top, 30).padding(.bottom, 16)
-            .background(Theme.header)
+            .padding(.horizontal, 28).padding(.top, 34).padding(.bottom, 20)
+            .background(alignment: .top) {
+                ZStack(alignment: .top) {
+                    PixelBanner(seed: 3, biome: .dusk).frame(height: 160).opacity(0.5)
+                    LinearGradient(colors: [Color.black.opacity(0.45), .clear], startPoint: .top, endPoint: .bottom).frame(height: 130)
+                }
+                .frame(height: 160, alignment: .top)
+            }
+            .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -27,7 +36,7 @@ struct AppSettingsView: View {
                             }.labelsHidden().frame(width: 200)
                         }
                         SettingRow(title: tr("Иконка в строке меню", "Menu bar icon"), help: tr("Управление серверами, когда окно закрыто", "Control servers while the window is closed")) {
-                            Toggle("", isOn: $store.showMenuBarIcon).toggleStyle(.switch).tint(Theme.green).labelsHidden()
+                            Toggle("", isOn: $store.showMenuBarIcon).toggleStyle(.switch).tint(Theme.accent).labelsHidden()
                         }
                     }
 
@@ -74,7 +83,7 @@ struct AppSettingsView: View {
                     .task { computeSizes() }
 
                     Card(title: tr("О программе", "About")) {
-                        Text("BlockHost 1.0 — " + tr("нативный менеджер серверов Minecraft для macOS.", "a native Minecraft server manager for macOS."))
+                        Text("BlockHost 1.1 — " + tr("нативный менеджер серверов Minecraft для macOS.", "a native Minecraft server manager for macOS."))
                             .font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
                         Text(tr("Не связан с Mojang Studios или Microsoft. Minecraft — товарный знак Mojang Studios.",
                                 "Not affiliated with Mojang Studios or Microsoft. Minecraft is a trademark of Mojang Studios."))

@@ -94,7 +94,7 @@ struct NetworkTab: View {
 
     private func tip(_ n: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Text(n).font(.system(size: 11, weight: .heavy)).frame(width: 20, height: 20).background(Theme.panelLight).clipShape(RoundedRectangle(cornerRadius: 3))
+            Text(String(format: "%02d", Int(n) ?? 0)).font(.mono(11)).foregroundStyle(Theme.accentText).frame(width: 22, alignment: .leading)
             Text(text).font(.system(size: 12.5)).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
         }
     }

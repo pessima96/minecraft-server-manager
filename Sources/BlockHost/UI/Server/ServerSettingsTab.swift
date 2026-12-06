@@ -178,10 +178,10 @@ struct ServerSettingsTab: View {
                         .labelsHidden().frame(width: 200)
                     }
                     SettingRow(title: tr("Автоперезапуск при падении", "Auto-restart on crash")) {
-                        Toggle("", isOn: $cfg.autoRestart).toggleStyle(.switch).tint(Theme.green).labelsHidden()
+                        Toggle("", isOn: $cfg.autoRestart).toggleStyle(.switch).tint(Theme.accent).labelsHidden()
                     }
                     SettingRow(title: tr("Открывать порт (UPnP) при запуске", "Open port (UPnP) on start"), help: tr("Чтобы друзья могли подключиться из интернета", "So friends can connect over the internet")) {
-                        Toggle("", isOn: $cfg.upnpOnStart).toggleStyle(.switch).tint(Theme.green).labelsHidden()
+                        Toggle("", isOn: $cfg.upnpOnStart).toggleStyle(.switch).tint(Theme.accent).labelsHidden()
                     }
                 }
             }
@@ -205,7 +205,7 @@ struct ServerSettingsTab: View {
         switch d.kind {
         case .bool:
             Toggle("", isOn: Binding(get: { (props[d.key] ?? defaultValue(d)) == "true" }, set: { props[d.key] = $0 ? "true" : "false" }))
-                .toggleStyle(.switch).tint(Theme.green).labelsHidden()
+                .toggleStyle(.switch).tint(Theme.accent).labelsHidden()
         case .int(let range):
             HStack(spacing: 6) {
                 TextField("", value: Binding(get: { Int(props[d.key] ?? defaultValue(d)) ?? range.lowerBound },
@@ -258,7 +258,7 @@ struct ServerSettingsTab: View {
                 }
                 Slider(value: Binding(get: { Double(cfg.maxMemoryMB) }, set: { cfg.maxMemoryMB = Int($0 / 256) * 256 }),
                        in: 512...Double(maxRAM), step: 256)
-                    .tint(Theme.green)
+                    .tint(Theme.accent)
                 Text(memoryAdvice).font(.system(size: 11.5)).foregroundStyle(Theme.textMuted)
                 Divider().overlay(Color.white.opacity(0.04))
                 SettingRow(title: tr("Стартовая память (Xms)", "Initial memory (Xms)"), help: tr("Меньше — экономнее, пока сервер не нагружен", "Lower saves RAM while the server is idle")) {
@@ -268,7 +268,7 @@ struct ServerSettingsTab: View {
                     }.labelsHidden().frame(width: 120)
                 }
                 SettingRow(title: tr("Оптимизированные флаги JVM", "Optimized JVM flags"), help: tr("Настройки сборщика мусора от сообщества Paper (флаги Aikar)", "Garbage collector tuning from the Paper community (Aikar's flags)")) {
-                    Toggle("", isOn: $cfg.optimizedFlags).toggleStyle(.switch).tint(Theme.green).labelsHidden()
+                    Toggle("", isOn: $cfg.optimizedFlags).toggleStyle(.switch).tint(Theme.accent).labelsHidden()
                 }
                 SettingRow(title: tr("Версия Java", "Java version"), help: tr("Подбирается автоматически под версию Minecraft", "Picked automatically for the Minecraft version")) {
                     Picker("", selection: $cfg.javaMajor) {
@@ -306,7 +306,7 @@ struct ServerSettingsTab: View {
                             Spacer()
                             if props[key] == "true" || props[key] == "false" {
                                 Toggle("", isOn: Binding(get: { props[key] == "true" }, set: { props[key] = $0 ? "true" : "false" }))
-                                    .toggleStyle(.switch).tint(Theme.green).labelsHidden()
+                                    .toggleStyle(.switch).tint(Theme.accent).labelsHidden()
                             } else {
                                 TextField("", text: Binding(get: { props[key] ?? "" }, set: { props[key] = $0 }))
                                     .textFieldStyle(.mc).frame(width: 300)
@@ -369,9 +369,12 @@ struct ServerIconView: View {
     var body: some View {
         let url = dir.appendingPathComponent("server-icon.png")
         if let img = NSImage(contentsOf: url) {
-            Image(nsImage: img).resizable().interpolation(.none).clipShape(RoundedRectangle(cornerRadius: 4)).id(version)
+            Image(nsImage: img).resizable().interpolation(.none).clipShape(RoundedRectangle(cornerRadius: Theme.radius)).id(version)
         } else {
-            CoreBlockIcon(core: core, size: 64)
+            GeometryReader { g in
+                CoreBlockIcon(core: core, size: min(g.size.width, g.size.height))
+                    .frame(width: g.size.width, height: g.size.height)
+            }
         }
     }
 }

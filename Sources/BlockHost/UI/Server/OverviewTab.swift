@@ -4,120 +4,170 @@ struct OverviewTab: View {
     let rt: ServerRuntime
     let openTab: (ServerTab) -> Void
     @State private var localIP = NetworkInfo.localIPv4()
+    @State private var copied = false
+
+    private var address: String { "\(localIP ?? "localhost"):\(rt.port)" }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                hero
-                VStack(alignment: .leading, spacing: 18) {
-                    if let hint = rt.hint { Banner(kind: .warning, text: hint) }
-                    if case .crashed(let code) = rt.state {
-                        Banner(kind: .error, text: tr("Сервер завершился с ошибкой (код \(code)). Подробности — во вкладке «Консоль».",
-                                                      "Server exited with error (code \(code)). See the Console tab."))
+            VStack(alignment: .leading, spacing: 22) {
+                if let hint = rt.hint { Banner(kind: .warning, text: hint).frame(maxWidth: 760) }
+                if case .crashed(let code) = rt.state {
+                    Banner(kind: .error, text: tr("Сервер завершился с ошибкой (код \(code)). Подробности — во вкладке «Консоль».",
+                                                  "Server exited with error (code \(code)). See the Console tab."))
+                        .frame(maxWidth: 760)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 28) {
+                        hero.frame(maxWidth: .infinity, alignment: .leading)
+                        monitor.frame(width: 330)
                     }
-                    stats
-                    HStack(alignment: .top, spacing: 18) {
-                        playersCard
-                        consolePreview
+                    VStack(alignment: .leading, spacing: 22) {
+                        hero
+                        monitor.frame(maxWidth: 460)
                     }
                 }
-                .padding(.horizontal, 28)
+                rows
             }
-            .padding(.bottom, 24)
+            .padding(.horizontal, 28)
+            .padding(.top, 26)
+            .padding(.bottom, 28)
         }
         .scrollIndicators(.automatic)
     }
 
+    // Крупный заголовок: белая строка + зелёная строка с адресом.
     private var hero: some View {
-        ZStack(alignment: .bottomLeading) {
-            PixelBanner(seed: rt.config.bannerSeed, biome: rt.config.bannerBiome)
-            HStack(alignment: .bottom, spacing: 16) {
-                CoreBlockIcon(core: rt.config.core, size: 64)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(rt.properties["motd"].flatMap { $0.isEmpty ? nil : $0 } ?? rt.config.name)
-                        .font(.system(size: 22, weight: .heavy))
-                        .foregroundStyle(.white)
-                        .shadow(color: .black.opacity(0.7), radius: 0, x: 0, y: 2)
-                        .lineLimit(2)
-                    HStack(spacing: 6) {
-                        Chip(text: rt.config.core.displayName)
-                        Chip(text: "Minecraft \(rt.config.mcVersion)")
-                        if let l = rt.config.loaderVersion { Chip(text: rt.config.core == .paper ? "build \(l)" : l.replacingOccurrences(of: rt.config.mcVersion + "-", with: "")) }
-                        Chip(text: "Java \(rt.config.javaMajor)")
+        VStack(alignment: .leading, spacing: 0) {
+            Text(headline)
+                .font(.display(40)).tracking(-1.2)
+                .foregroundStyle(Theme.text)
+                .shadow(color: .black.opacity(0.35), radius: 12)
+            Text(address)
+                .font(.system(size: 40, weight: .bold, design: .rounded)).tracking(-1)
+                .foregroundStyle(LinearGradient(colors: [Theme.accentText, Theme.accent], startPoint: .leading, endPoint: .trailing))
+                .shadow(color: Theme.accentDeep.opacity(0.4), radius: 16)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .textSelection(.enabled)
+                .padding(.bottom, 14)
+            Text(description)
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.textSecondary)
+                .lineSpacing(3)
+                .frame(maxWidth: 520, alignment: .leading)
+                .shadow(color: .black.opacity(0.5), radius: 6)
+                .padding(.bottom, 18)
+            HStack(spacing: 10) {
+                Button {
+                    copyToPasteboard(address)
+                    copied = true
+                    Task { try? await Task.sleep(nanoseconds: 1_500_000_000); copied = false }
+                } label: {
+                    Label(copied ? tr("Скопировано", "Copied") : tr("Копировать адрес", "Copy address"),
+                          systemImage: copied ? "checkmark" : "doc.on.doc")
+                }
+                .buttonStyle(.mcPrimary)
+                Button { openTab(.network) } label: { Label(tr("Позвать друзей", "Invite friends"), systemImage: "person.2") }
+                    .buttonStyle(.mc(.secondary))
+            }
+        }
+    }
+
+    private var headline: String {
+        switch rt.state {
+        case .running: return tr("Сервер работает.", "Server is up.")
+        case .starting: return tr("Запускаемся…", "Starting up…")
+        case .stopping: return tr("Останавливаемся…", "Stopping…")
+        case .crashed: return tr("Сервер упал.", "Server crashed.")
+        default: return rt.config.installed ? tr("Готов к запуску.", "Ready to start.") : tr("Не установлен.", "Not installed.")
+        }
+    }
+
+    private var description: String {
+        let motd = rt.properties["motd"].flatMap { $0.isEmpty ? nil : $0 }
+        var parts = ["\(rt.config.core.displayName) \(rt.config.mcVersion)", "Java \(rt.config.javaMajor)",
+                     tr("до \(formatMB(rt.config.maxMemoryMB)) памяти", "up to \(formatMB(rt.config.maxMemoryMB)) RAM")]
+        if let l = rt.config.loaderVersion {
+            parts.insert(rt.config.core == .paper ? "build \(l)" : l.replacingOccurrences(of: rt.config.mcVersion + "-", with: ""), at: 1)
+        }
+        let line = parts.joined(separator: " · ") + "."
+        if let motd { return line + " " + tr("Описание: «\(motd)».", "MOTD: “\(motd)”.") }
+        return line + " " + tr("Друзья в той же сети заходят по этому адресу.", "Friends on the same network join with this address.")
+    }
+
+    // Карточка как «Benchmarks» у Horizon.
+    private var monitor: some View {
+        let active = rt.state.isActive
+        return VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                SectionLabel(text: tr("Мониторинг", "Monitoring"))
+                Spacer()
+                if active {
+                    Sparkline(values: rt.cpuHistory, maxValue: 100, color: Theme.accent).frame(width: 70, height: 16)
+                }
+            }
+            (Text("\(rt.onlinePlayers.count)").foregroundColor(Theme.accentText) +
+             Text(tr(" из \(rt.maxPlayers) игроков", " of \(rt.maxPlayers) players")).foregroundColor(Theme.text))
+                .font(.system(size: 24, weight: .bold)).tracking(-0.5)
+            Text(active ? tr("Нагрузка на этот Mac прямо сейчас.", "Load on this Mac right now.")
+                        : tr("Запустите сервер, чтобы увидеть нагрузку.", "Start the server to see its load."))
+                .font(.system(size: 12.5)).foregroundStyle(Theme.textMuted)
+            MeterRow(icon: "cpu", title: tr("Процессор", "CPU"), value: active ? String(format: "%.0f", rt.cpuNow) : "—", unit: active ? "%" : "",
+                     fraction: active ? rt.cpuNow / 100 : nil, dim: !active)
+            MeterRow(icon: "memorychip", title: tr("Память", "Memory"), value: active ? formatMB(Int(rt.memNowMB)) : "—",
+                     unit: active ? "/ " + formatMB(rt.config.maxMemoryMB) : "",
+                     fraction: active ? rt.memNowMB / Double(max(1, rt.config.maxMemoryMB)) : nil, color: Theme.cyan, dim: !active)
+            MeterRow(icon: "person.2", title: tr("Игроки", "Players"), value: "\(rt.onlinePlayers.count)", unit: "/ \(rt.maxPlayers)",
+                     fraction: Double(rt.onlinePlayers.count) / Double(max(1, rt.maxPlayers)), color: Theme.accentText, dim: !active)
+        }
+        .padding(20)
+        .glass()
+    }
+
+    // Нумерованный список как на главной лаунчера Horizon.
+    private var rows: some View {
+        VStack(spacing: 0) {
+            NumberedRow(number: 1, title: tr("Игроки онлайн", "Players online"),
+                        subtitle: rt.onlinePlayers.isEmpty ? tr("Пока никого нет.", "Nobody here yet.") : rt.onlinePlayers.prefix(8).joined(separator: ", "),
+                        divider: false) {
+                HStack(spacing: -6) {
+                    ForEach(rt.onlinePlayers.prefix(5), id: \.self) { n in
+                        PlayerHead(name: n, size: 22).overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Theme.panel, lineWidth: 1.5))
                     }
                 }
+                Button(tr("Игроки…", "Players…")) { openTab(.players) }.buttonStyle(.mc(.ghost, compact: true))
             }
-            .padding(24)
+            NumberedRow(number: 2, title: tr("Консоль", "Console"), subtitle: lastConsoleLine) {
+                Button(tr("Открыть…", "Open…")) { openTab(.console) }.buttonStyle(.mc(.ghost, compact: true))
+            }
+            if let kind = rt.config.core.contentKind {
+                NumberedRow(number: 3, title: kind.title,
+                            subtitle: tr("Каталог Modrinth: установка в один клик вместе с зависимостями.", "Modrinth catalog: one-click install with dependencies.")) {
+                    Button(tr("Каталог…", "Browse…")) { openTab(.content) }.buttonStyle(.mc(.ghost, compact: true))
+                }
+            }
+            NumberedRow(number: rt.config.core.contentKind == nil ? 3 : 4, title: tr("Мир и бэкапы", "World & backups"),
+                        subtitle: rt.config.backupEnabled ? tr("Автобэкап каждые \(rt.config.backupIntervalHours) ч, хранится \(rt.config.backupKeep).",
+                                                               "Auto-backup every \(rt.config.backupIntervalHours) h, keeping \(rt.config.backupKeep).")
+                                                         : tr("Автоматические бэкапы выключены.", "Automatic backups are off.")) {
+                Button(tr("Миры…", "Worlds…")) { openTab(.worlds) }.buttonStyle(.mc(.ghost, compact: true))
+            }
+            NumberedRow(number: rt.config.core.contentKind == nil ? 4 : 5, title: tr("Настройки сервера", "Server settings"),
+                        subtitle: tr("Режим игры, сложность, память, Java — всё без блокнота.", "Game mode, difficulty, memory, Java — no text editor needed.")) {
+                Button(tr("Настроить…", "Configure…")) { openTab(.settings) }.buttonStyle(.mc(.ghost, compact: true))
+            }
         }
-        .frame(height: 230)
-        .clipped()
+        .padding(.horizontal, 4)
+        .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1) }
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1) }
+        .shadow(color: .black.opacity(0.6), radius: 8)
+        .padding(.top, 8)
     }
 
-    private var stats: some View {
-        HStack(spacing: 14) {
-            StatCard(title: "CPU", value: rt.state.isActive ? String(format: "%.0f%%", rt.cpuNow) : "—") {
-                Sparkline(values: rt.cpuHistory, maxValue: 100, color: Theme.blue)
-            }
-            StatCard(title: tr("Память", "Memory"), value: rt.state.isActive ? "\(formatMB(Int(rt.memNowMB)))" : "—",
-                     sub: tr("из \(formatMB(rt.config.maxMemoryMB))", "of \(formatMB(rt.config.maxMemoryMB))")) {
-                Sparkline(values: rt.memHistory, maxValue: Double(rt.config.maxMemoryMB) * 1.15, color: Theme.greenLight)
-            }
-            StatCard(title: tr("Игроки", "Players"), value: "\(rt.onlinePlayers.count) / \(rt.maxPlayers)") {
-                EmptyView()
-            }
-            StatCard(title: tr("Адрес в сети", "LAN address"), value: "\(localIP ?? "localhost"):\(rt.port)") {
-                HStack {
-                    Button(tr("Копировать", "Copy")) { copyToPasteboard("\(localIP ?? "localhost"):\(rt.port)") }
-                        .buttonStyle(.mc(.secondary, compact: true))
-                    Button(tr("Для друзей", "For friends")) { openTab(.network) }
-                        .buttonStyle(.mc(.ghost, compact: true))
-                }
-            }
-        }
-        .frame(height: 128)
-    }
-
-    private var playersCard: some View {
-        Card(title: tr("Онлайн", "Online"), subtitle: rt.onlinePlayers.isEmpty ? tr("Никого нет", "Nobody here") : nil) {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(rt.onlinePlayers.prefix(10), id: \.self) { name in
-                    HStack(spacing: 10) {
-                        PlayerHead(name: name, size: 22)
-                        Text(name).font(.system(size: 13, weight: .medium))
-                        Spacer()
-                    }
-                }
-                if rt.onlinePlayers.count > 10 {
-                    Text(tr("и ещё \(rt.onlinePlayers.count - 10)", "and \(rt.onlinePlayers.count - 10) more")).font(.system(size: 12)).foregroundStyle(Theme.textMuted)
-                }
-                Button(tr("Управление игроками →", "Manage players →")) { openTab(.players) }
-                    .buttonStyle(.mc(.ghost, compact: true))
-            }
-        }
-        .frame(width: 280)
-    }
-
-    private var consolePreview: some View {
-        Card(title: tr("Последние сообщения", "Recent messages")) {
-            let _ = rt.consoleRevision
-            VStack(alignment: .leading, spacing: 3) {
-                let lines = rt.console.lines.suffix(8)
-                if lines.isEmpty {
-                    Text(tr("Консоль пуста. Запустите сервер.", "Console is empty. Start the server."))
-                        .font(.system(size: 12)).foregroundStyle(Theme.textMuted)
-                }
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
-                    Text(l.text)
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(l.level == .error ? Color(hex: 0xFF6B6B) : (l.level == .warn ? Theme.yellow : Theme.textSecondary))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-                Button(tr("Открыть консоль →", "Open console →")) { openTab(.console) }
-                    .buttonStyle(.mc(.ghost, compact: true))
-                    .padding(.top, 4)
-            }
-        }
+    private var lastConsoleLine: String {
+        let _ = rt.consoleRevision
+        return rt.console.lines.last?.text ?? tr("Консоль пуста. Запустите сервер.", "Console is empty. Start the server.")
     }
 }
 
@@ -125,35 +175,11 @@ struct Chip: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(.system(size: 11, weight: .bold))
-            .foregroundStyle(.white)
+            .font(.mono(10.5))
+            .foregroundStyle(Theme.text)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(Color.black.opacity(0.45))
-            .clipShape(RoundedRectangle(cornerRadius: 3))
-    }
-}
-
-struct StatCard<Graph: View>: View {
-    let title: String
-    let value: String
-    var sub: String?
-    @ViewBuilder var graph: Graph
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            SectionLabel(text: title)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(value).font(.system(size: 20, weight: .heavy).monospacedDigit()).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.6)
-                if let sub { Text(sub).font(.system(size: 11)).foregroundStyle(Theme.textMuted) }
-            }
-            Spacer(minLength: 0)
-            graph.frame(maxWidth: .infinity, maxHeight: 40, alignment: .leading)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.panel)
-        .clipShape(RoundedRectangle(cornerRadius: 4))
+            .background(Rectangle().fill(Color.white.opacity(0.08)))
     }
 }
 

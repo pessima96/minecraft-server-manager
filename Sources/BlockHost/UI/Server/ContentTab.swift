@@ -23,9 +23,11 @@ struct ContentTab: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 22) {
-                TabButton(title: tr("Установленные", "Installed") + " (\(installed.count))", selected: mode == .installed) { mode = .installed }
-                TabButton(title: tr("Каталог Modrinth", "Modrinth catalog"), selected: mode == .browse) { mode = .browse }
+            HStack(spacing: 12) {
+                TabStrip {
+                    TabButton(title: tr("Установленные", "Installed") + " (\(installed.count))", selected: mode == .installed) { mode = .installed }
+                    TabButton(title: tr("Каталог Modrinth", "Modrinth catalog"), selected: mode == .browse) { mode = .browse }
+                }
                 Spacer()
                 if mode == .installed {
                     Button { importJar() } label: { Label(tr("Добавить .jar", "Add .jar"), systemImage: "plus") }.buttonStyle(.mc(.secondary, compact: true))
@@ -86,7 +88,7 @@ struct ContentTab: View {
                             do { try ContentManager.setEnabled(item, on, serverDir: rt.dir, kind: kind) } catch { self.error = error.localizedDescription }
                             reloadInstalled()
                         }))
-                        .toggleStyle(.switch).tint(Theme.green).labelsHidden()
+                        .toggleStyle(.switch).tint(Theme.accent).labelsHidden()
                         .help(item.enabled ? tr("Выключить", "Disable") : tr("Включить", "Enable"))
                         if let m = item.meta {
                             Button { install(projectId: m.value.projectId, title: m.value.title, icon: m.value.iconURL) } label: { Image(systemName: "arrow.triangle.2.circlepath") }
@@ -103,7 +105,7 @@ struct ContentTab: View {
                     }
                     .padding(12)
                     .background(Theme.panel)
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
                 }
             }
             .padding(28)
@@ -135,7 +137,7 @@ struct ContentTab: View {
                 }
                 .padding(.horizontal, 10).padding(.vertical, 8)
                 .background(Theme.field)
-                .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Theme.border))
+                .overlay(RoundedRectangle(cornerRadius: Theme.radiusSmall).strokeBorder(Theme.border))
                 Picker("", selection: $sort) {
                     ForEach(Modrinth.Sort.allCases) { Text($0.title).tag($0) }
                 }
@@ -246,7 +248,7 @@ struct HitRow: View {
         }
         .padding(12)
         .background(Theme.panel)
-        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
     }
 
     private func compact(_ n: Int) -> String {
@@ -272,7 +274,7 @@ struct RemoteIcon: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusSmall))
     }
 
     private var placeholder: some View {
