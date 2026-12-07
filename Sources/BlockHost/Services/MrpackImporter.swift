@@ -66,27 +66,140 @@ enum MrpackImporter {
         return Plan(name: idx.name, packVersion: idx.versionId, core: core, mcVersion: mc, loaderVersion: loader, serverFiles: count)
     }
 
+    /// Сколько файлов качать одновременно. CDN Modrinth ограничивает скорость одного соединения
+    /// (~0,5 МБ/с), поэтому последовательная загрузка большого модпака тянется десятки минут.
+    static let parallelDownloads = 6
+
     /// Скачивает серверные файлы модпака и копирует overrides в папку сервера.
+    /// Уже скачанные файлы с верной контрольной суммой пропускаются, так что повторная установка продолжает с места обрыва.
     static func installFiles(_ idx: Index, extracted: URL, serverDir: URL, progress: @escaping @Sendable (String, Double?) -> Void) async throws {
-        let files = idx.files.filter { $0.env?.server != "unsupported" }
-        var i = 0
-        for f in files {
-            i += 1
-            guard let dest = Paths.safeJoin(serverDir, f.path), let url = f.downloads.first else { continue }
-            progress(tr("Моды: \(i) из \(files.count)", "Mods: \(i) of \(files.count)"), Double(i) / Double(max(1, files.count)))
-            var lastError: Error?
-            for candidate in f.downloads.isEmpty ? [url] : f.downloads {
-                do {
-                    try await HTTP.download(candidate, to: dest, sha1: f.hashes["sha1"])
-                    lastError = nil
-                    break
-                } catch { lastError = error }
-            }
-            if let lastError { throw lastError }
+        var jobs: [DownloadJob] = []
+        for f in idx.files where f.env?.server != "unsupported" {
+            guard let dest = Paths.safeJoin(serverDir, f.path), !f.downloads.isEmpty else { continue }
+            jobs.append(DownloadJob(index: jobs.count, dest: dest, urls: f.downloads, sha1: f.hashes["sha1"], size: Int64(f.fileSize ?? 0)))
         }
+
+        progress(tr("Проверка уже скачанных модов…", "Checking mods already downloaded…"), nil)
+        let tracker = DownloadTracker(jobs: jobs, report: progress)
+        let pending = jobs.filter { job in
+            guard let sha1 = job.sha1, HTTP.fileMatches(job.dest, sha1: sha1) else { return true }
+            tracker.finish(job.index)
+            return false
+        }
+        tracker.start()
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            var queue = pending.makeIterator()
+            for _ in 0..<parallelDownloads {
+                guard let job = queue.next() else { break }
+                group.addTask { try await download(job, tracker: tracker) }
+            }
+            while try await group.next() != nil {
+                if let job = queue.next() {
+                    group.addTask { try await download(job, tracker: tracker) }
+                }
+            }
+        }
+
         progress(tr("Копирование настроек модпака…", "Copying modpack configs…"), nil)
         for folder in ["overrides", "server-overrides"] {
             try copyTree(extracted.appendingPathComponent(folder), into: serverDir)
+        }
+    }
+
+    /// Один файл: до трёх попыток по всем зеркалам из индекса, с паузой между попытками.
+    private static func download(_ job: DownloadJob, tracker: DownloadTracker) async throws {
+        var lastError: Error?
+        for attempt in 0..<3 {
+            if attempt > 0 { try await Task.sleep(for: .seconds(2 * attempt)) }
+            for url in job.urls {
+                try Task.checkCancellation()
+                do {
+                    try await HTTP.download(url, to: job.dest, sha1: job.sha1,
+                                            bytes: { tracker.update(job.index, bytes: $0) })
+                    tracker.finish(job.index)
+                    return
+                } catch {
+                    if error is CancellationError { throw error }
+                    lastError = error
+                    tracker.update(job.index, bytes: 0)
+                }
+            }
+        }
+        throw lastError ?? AppError(tr("Не удалось скачать \(job.dest.lastPathComponent)", "Failed to download \(job.dest.lastPathComponent)"))
+    }
+
+    struct DownloadJob: Sendable {
+        let index: Int
+        let dest: URL
+        let urls: [URL]
+        let sha1: String?
+        let size: Int64
+    }
+
+    /// Общий прогресс параллельной загрузки: файлы, мегабайты и скорость за последние секунды.
+    final class DownloadTracker: @unchecked Sendable {
+        private let lock = NSLock()
+        private let sizes: [Int64]
+        private let totalBytes: Int64
+        private let report: @Sendable (String, Double?) -> Void
+        private var received: [Int64]
+        private var finished: [Bool]
+        private var meter = SpeedMeter()
+        private var lastReport = Date.distantPast
+
+        init(jobs: [DownloadJob], report: @escaping @Sendable (String, Double?) -> Void) {
+            sizes = jobs.map(\.size)
+            totalBytes = sizes.reduce(0, +)
+            received = Array(repeating: 0, count: jobs.count)
+            finished = Array(repeating: false, count: jobs.count)
+            self.report = report
+        }
+
+        /// Отмечает начало загрузки: уже лежавшие на диске файлы не считаются в скорость.
+        func start() {
+            lock.withLock { meter = SpeedMeter() }
+            emit(force: true)
+        }
+
+        func update(_ i: Int, bytes: Int64) {
+            lock.withLock { received[i] = bytes }
+            emit(force: false)
+        }
+
+        func finish(_ i: Int) {
+            lock.withLock {
+                finished[i] = true
+                received[i] = max(received[i], sizes[i])
+            }
+            emit(force: true)
+        }
+
+        private func emit(force: Bool) {
+            let message: (String, Double?)? = lock.withLock {
+                let now = Date()
+                guard force || now.timeIntervalSince(lastReport) >= 0.3 else { return nil }
+                lastReport = now
+                let done = finished.filter { $0 }.count
+                let got = received.reduce(0, +)
+                let speed = meter.add(got, at: now) ?? 0
+                let count = sizes.count
+                var text = tr("Моды: \(done) из \(count)", "Mods: \(done) of \(count)")
+                let fraction: Double
+                if totalBytes > 0 {
+                    text += " · " + tr("\(Self.mb(got)) из \(Self.mb(totalBytes)) МБ", "\(Self.mb(got)) of \(Self.mb(totalBytes)) MB")
+                    fraction = min(1, Double(got) / Double(totalBytes))
+                } else {
+                    fraction = Double(done) / Double(max(1, count))
+                }
+                if speed > 0 { text += " · " + formatSpeed(speed) }
+                return (text, fraction)
+            }
+            if let message { report(message.0, message.1) }
+        }
+
+        private static func mb(_ bytes: Int64) -> String {
+            String(Int((Double(bytes) / 1_048_576).rounded()))
         }
     }
 

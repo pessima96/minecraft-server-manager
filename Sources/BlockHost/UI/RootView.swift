@@ -53,20 +53,16 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button { store.route = .home } label: {
-                HStack(spacing: 10) {
-                    IsoBlock(top: Color(hex: 0x6CC04A), side: Color(hex: 0x8A5A35), topStrip: Color(hex: 0x6CC04A), seed: 7)
-                        .frame(width: 24, height: 24)
-                        .shadow(color: Theme.accent.opacity(0.45), radius: 8)
-                    Text("BlockHost").font(.system(size: 15.5, weight: .bold)).tracking(-0.2).foregroundStyle(Theme.text)
-                    Spacer()
-                }
-                .contentShape(Rectangle())
+            header
+
+            Button { store.route = .create } label: {
+                Label(tr("Новый сервер", "New server"), systemImage: "plus")
+                    .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 20)
-            .padding(.top, 46)
-            .padding(.bottom, 26)
+            .buttonStyle(.mcPrimary)
+            .help(tr("Создать сервер или импортировать модпак", "Create a server or import a modpack"))
+            .padding(.horizontal, 14)
+            .padding(.bottom, 24)
 
             HStack {
                 Eyebrow(tr("Серверы", "Servers"), store.servers.isEmpty ? "" : "\(store.servers.count)")
@@ -78,36 +74,35 @@ struct SidebarView: View {
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.bottom, 10)
+            .padding(.bottom, 8)
 
             ScrollView {
-                LazyVStack(spacing: 3) {
+                LazyVStack(spacing: 2) {
                     ForEach(store.servers) { rt in
                         SidebarServerRow(rt: rt, selected: store.route == .server(rt.id))
                             .onTapGesture { store.route = .server(rt.id) }
                     }
-                    NewServerRow(selected: store.route == .create) { store.route = .create }
-                        .padding(.top, 6)
+                    if store.servers.isEmpty {
+                        Text(tr("Пока пусто. Создайте первый сервер — это пара минут.",
+                                "Nothing here yet. Your first server takes a couple of minutes."))
+                            .font(.system(size: 12)).foregroundStyle(Theme.textMuted)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                    }
                 }
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 8)
             }
             .scrollIndicators(.never)
 
             Spacer(minLength: 0)
+            MacMemoryMeter(allocatedMB: store.servers.filter { $0.state.isActive }.reduce(0) { $0 + $1.config.maxMemoryMB })
+                .padding(.horizontal, 18)
+                .padding(.bottom, 14)
             Rectangle().fill(Theme.hairline).frame(height: 1)
-            VStack(alignment: .leading, spacing: 10) {
-                SidebarActionRow(icon: "gearshape", title: tr("Настройки", "Settings"), selected: store.route == .settings) {
-                    store.route = .settings
-                }
-                HStack {
-                    Text("BLOCKHOST " + AppInfo.version).font(.mono(9.5)).tracking(1.2).foregroundStyle(Theme.textMuted.opacity(0.8))
-                    Spacer()
-                    Text("MACOS").font(.mono(9.5)).tracking(1.2).foregroundStyle(Theme.textMuted.opacity(0.8))
-                }
-                .padding(.horizontal, 10)
+            SidebarActionRow(icon: "gearshape", title: tr("Настройки", "Settings"), selected: store.route == .settings) {
+                store.route = .settings
             }
-            .padding(10)
-            .padding(.bottom, 4)
+            .padding(8)
         }
         .background(
             ZStack(alignment: .top) {
@@ -116,8 +111,31 @@ struct SidebarView: View {
             }
         )
     }
+
+    private var header: some View {
+        Button { store.route = .home } label: {
+            HStack(spacing: 10) {
+                IsoBlock(top: Color(hex: 0x6CC04A), side: Color(hex: 0x8A5A35), topStrip: Color(hex: 0x6CC04A), seed: 7)
+                    .frame(width: 24, height: 24)
+                    .shadow(color: Theme.accent.opacity(0.45), radius: 8)
+                Text("BlockHost").font(.system(size: 15.5, weight: .bold)).tracking(-0.2).foregroundStyle(Theme.text)
+                Spacer()
+                Text("v" + AppInfo.version)
+                    .font(.mono(9.5)).tracking(0.6).foregroundStyle(Theme.textMuted)
+                    .padding(.horizontal, 5).padding(.vertical, 2)
+                    .overlay(Rectangle().strokeBorder(Theme.border))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(tr("Главная", "Home"))
+        .padding(.horizontal, 20)
+        .padding(.top, 46)
+        .padding(.bottom, 20)
+    }
 }
 
+/// Строка сервера: миниатюра его пиксельной обложки с блоком ядра, имя, статус, «лампочка» справа.
 struct SidebarServerRow: View {
     let rt: ServerRuntime
     let selected: Bool
@@ -125,87 +143,127 @@ struct SidebarServerRow: View {
 
     var body: some View {
         HStack(spacing: 11) {
-            ZStack {
-                RoundedRectangle(cornerRadius: Theme.radius).fill(Color.white.opacity(selected ? 0.09 : 0.05))
-                CoreBlockIcon(core: rt.config.core, size: 26)
-            }
-            .frame(width: 38, height: 38)
-            .overlay(alignment: .bottomTrailing) {
-                StatusDot(state: rt.state, size: 9)
-                    .padding(2)
-                    .background(Circle().fill(Theme.sidebar))
-                    .offset(x: 4, y: 4)
-            }
-            VStack(alignment: .leading, spacing: 3) {
+            ServerThumbnail(config: rt.config, size: 40)
+            VStack(alignment: .leading, spacing: 4) {
                 Text(rt.config.name)
                     .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(Theme.text)
+                    .foregroundStyle(selected || hover ? Theme.text : Theme.text.opacity(0.88))
                     .lineLimit(1)
-                Group {
-                    if rt.state == .running {
-                        Text("\(tr("онлайн", "online")) · \(rt.onlinePlayers.count)/\(rt.maxPlayers)".uppercased())
-                            .foregroundStyle(Theme.ok)
-                    } else if rt.state.isActive || rt.state == .installing {
-                        Text(Theme.statusWord(rt.state, installed: rt.config.installed).uppercased())
-                            .foregroundStyle(Theme.yellow)
-                    } else {
-                        Text("\(rt.config.core.displayName) \(rt.config.mcVersion)".uppercased())
-                            .foregroundStyle(Theme.textMuted)
-                    }
-                }
-                .font(.mono(9.5))
-                .tracking(0.8)
-                .lineLimit(1)
+                Text(statusText.uppercased())
+                    .font(.mono(9.5))
+                    .tracking(0.8)
+                    .foregroundStyle(statusColor)
+                    .lineLimit(1)
             }
             Spacer(minLength: 4)
+            if let led = ledColor {
+                Rectangle().fill(led)
+                    .frame(width: 7, height: 7)
+                    .shadow(color: led.opacity(0.9), radius: 4)
+                    .help(Theme.statusWord(rt.state, installed: rt.config.installed))
+            }
         }
-        .padding(.horizontal, 8)
+        .padding(.leading, 10)
+        .padding(.trailing, 12)
         .padding(.vertical, 7)
         .background(
-            RoundedRectangle(cornerRadius: Theme.radius)
-                .fill(selected ? Theme.sidebarSelected : (hover ? Theme.sidebarHover : .clear))
+            Rectangle().fill(selected ? Theme.panel : (hover ? Theme.sidebarHover : .clear))
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.radius)
-                .strokeBorder(selected ? Color.white.opacity(0.07) : .clear)
-        )
+        .overlay(Rectangle().strokeBorder(selected ? Color.white.opacity(0.08) : .clear))
         .overlay(alignment: .leading) {
             if selected {
-                Rectangle().fill(Theme.accent).frame(width: 3, height: 20)
-                    .shadow(color: Theme.accent.opacity(0.8), radius: 6)
-                    .offset(x: -10)
+                Rectangle().fill(Theme.accent).frame(width: 3)
+                    .shadow(color: Theme.accent.opacity(0.7), radius: 5)
             }
         }
         .contentShape(Rectangle())
         .onHover { hover = $0 }
     }
+
+    /// Вторая строка: у выключенного сервера — ядро и версия, иначе — что с ним происходит.
+    private var statusText: String {
+        switch rt.state {
+        case .running:
+            return tr("онлайн", "online") + " · \(rt.onlinePlayers.count)/\(rt.maxPlayers)"
+        case .installing:
+            if let p = rt.installProgress { return tr("установка", "installing") + " \(Int(p * 100))%" }
+            return tr("установка", "installing")
+        case .stopped where rt.config.installed:
+            return "\(rt.config.core.displayName) \(rt.config.mcVersion)"
+        default:
+            return Theme.statusWord(rt.state, installed: rt.config.installed)
+        }
+    }
+
+    private var statusColor: Color {
+        switch rt.state {
+        case .running: return Theme.ok
+        case .stopped where rt.config.installed: return Theme.textMuted
+        case .installFailed, .crashed: return Theme.red.opacity(0.95)
+        default: return Theme.yellow
+        }
+    }
+
+    /// Лампочка горит, только когда с сервером что-то происходит: выключенные не шумят.
+    private var ledColor: Color? {
+        switch rt.state {
+        case .running: return Theme.ok
+        case .starting, .stopping, .installing: return Theme.yellow
+        case .installFailed, .crashed: return Theme.red
+        case .stopped: return rt.config.installed ? nil : Theme.yellow
+        }
+    }
 }
 
-struct NewServerRow: View {
-    let selected: Bool
-    let action: () -> Void
-    @State private var hover = false
+/// Квадратная миниатюра сервера: кусочек его пиксельной обложки и блок ядра поверх.
+struct ServerThumbnail: View {
+    let config: ServerConfig
+    var size: CGFloat = 40
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 11) {
-                Image(systemName: "plus")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(selected || hover ? Theme.accentText : Theme.textSecondary)
-                    .frame(width: 38, height: 38)
-                    .background(RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [3, 3])).foregroundStyle(Theme.border))
-                Text(tr("Новый сервер", "New server"))
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundStyle(selected || hover ? Theme.text : Theme.textSecondary)
-                Spacer()
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: Theme.radius).fill(selected ? Theme.sidebarSelected : (hover ? Theme.sidebarHover : .clear)))
-            .contentShape(Rectangle())
+        ZStack {
+            PixelBanner(seed: config.bannerSeed, biome: config.bannerBiome, fadeTo: nil, sunX: 0.72)
+            CoreBlockIcon(core: config.core, size: size * 0.55)
+                .shadow(color: .black.opacity(0.55), radius: 2, x: 0, y: 2)
+                .offset(y: size * 0.06)
         }
-        .buttonStyle(.plain)
-        .onHover { hover = $0 }
+        .frame(width: size, height: size)
+        .clipShape(Rectangle())
+        .overlay(Rectangle().strokeBorder(Color.white.opacity(0.10)).padding(1))
+        .overlay(Rectangle().strokeBorder(Color.black.opacity(0.6)))
+    }
+}
+
+/// Память Mac: сколько занято (как «Использовано памяти» в Мониторинге системы) и сколько отдано запущенным серверам.
+/// Обновляется раз в 5 секунд, только пока окно на экране.
+struct MacMemoryMeter: View {
+    let allocatedMB: Int
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 5)) { _ in
+            let total = Double(ProcessInfo.processInfo.physicalMemory)
+            let used = Double(SystemMemory.usedBytes() ?? 0)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(tr("Память Mac", "Mac memory").uppercased())
+                        .font(.mono(9.5)).tracking(1.2).foregroundStyle(Theme.textMuted)
+                    Spacer()
+                    Text(tr("\(gb(used)) из \(gb(total)) ГБ", "\(gb(used)) of \(gb(total)) GB"))
+                        .font(.mono(10)).foregroundStyle(Theme.textSecondary).monospacedDigit()
+                }
+                MCProgressBar(value: total > 0 ? used / total : nil, height: 4)
+                if allocatedMB > 0 {
+                    Text(tr("Серверам выделено до \(formatMB(allocatedMB))", "Up to \(formatMB(allocatedMB)) given to servers"))
+                        .font(.system(size: 10.5)).foregroundStyle(Theme.textMuted)
+                }
+            }
+        }
+        .help(tr("Занятая память всего Mac, как в «Мониторинге системы»", "Memory in use on this Mac, as in Activity Monitor"))
+    }
+
+    private func gb(_ bytes: Double) -> String {
+        let s = String(format: "%.1f", bytes / 1_073_741_824)
+        return tr(s.replacingOccurrences(of: ".", with: ","), s)
     }
 }
 
@@ -228,7 +286,10 @@ struct SidebarActionRow: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: Theme.radius).fill(selected ? Theme.sidebarSelected : (hover ? Theme.sidebarHover : .clear)))
+            .background(Rectangle().fill(selected ? Theme.panel : (hover ? Theme.sidebarHover : .clear)))
+            .overlay(alignment: .leading) {
+                if selected { Rectangle().fill(Theme.accent).frame(width: 3) }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

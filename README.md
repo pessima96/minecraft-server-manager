@@ -85,6 +85,7 @@ swift build
 .build/debug/BlockHost --versions paper                  # list versions of a core
 .build/debug/BlockHost --install fabric 1.21.11 /tmp/srv # install a server without the UI
 .build/debug/BlockHost --mrpack-plan pack.mrpack         # inspect a modpack
+.build/debug/BlockHost --mrpack-files pack.mrpack /tmp/m # download its server files
 .build/debug/BlockHost --render-banners /tmp/banners     # render every pixel-art cover to PNG
 ```
 

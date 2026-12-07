@@ -78,6 +78,15 @@ enum CLI {
             try? FileManager.default.removeItem(at: tmp)
             let p = try await MrpackImporter.plan(idx)
             print("\(p.name) \(p.packVersion): \(p.core.displayName) \(p.mcVersion) loader=\(p.loaderVersion ?? "-") serverFiles=\(p.serverFiles)/\(idx.files.count)")
+        case "--mrpack-files":
+            guard args.count >= 3 else { throw AppError("usage: --mrpack-files file.mrpack dir") }
+            let (idx, tmp) = try await MrpackImporter.readIndex(URL(fileURLWithPath: args[1]))
+            defer { try? FileManager.default.removeItem(at: tmp) }
+            let started = Date()
+            try await MrpackImporter.installFiles(idx, extracted: tmp, serverDir: URL(fileURLWithPath: args[2])) { step, p in
+                print(String(format: "[%5.1fs] %3.0f%% ", Date().timeIntervalSince(started), (p ?? 0) * 100) + step)
+            }
+            print(String(format: "done in %.1fs", Date().timeIntervalSince(started)))
         default:
             throw AppError("unknown command \(args.first ?? "")")
         }

@@ -8,13 +8,20 @@ cd "$(dirname "$0")/.."
 RELEASE=0
 [[ "${1:-}" == "--release" ]] && RELEASE=1
 
+# macOS решает по версии SDK в бинарнике, рисовать ли окно в новом стиле (Liquid Glass).
+# Сборщик swiftbuild записывает туда минимальную версию системы (14.0), и приложение получает
+# старый вид окна. Поэтому передаём линкеру настоящую версию SDK явно.
+MIN_OS=$(/usr/libexec/PlistBuddy -c "Print LSMinimumSystemVersion" Resources/Info.plist)
+SDK_VERSION=$(xcrun --sdk macosx --show-sdk-version)
+LINK_SDK=(-Xlinker -platform_version -Xlinker macos -Xlinker "$MIN_OS" -Xlinker "$SDK_VERSION")
+
 if (( RELEASE )); then
-  echo "→ Компиляция (release, arm64 + x86_64)…"
-  swift build -c release --product BlockHost --arch arm64 --arch x86_64
+  echo "→ Компиляция (release, arm64 + x86_64, SDK $SDK_VERSION)…"
+  swift build -c release --product BlockHost --arch arm64 --arch x86_64 "${LINK_SDK[@]}"
   BIN="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/BlockHost"
 else
-  echo "→ Компиляция (release)…"
-  swift build -c release --product BlockHost
+  echo "→ Компиляция (release, SDK $SDK_VERSION)…"
+  swift build -c release --product BlockHost "${LINK_SDK[@]}"
   BIN=".build/release/BlockHost"
 fi
 
@@ -36,6 +43,12 @@ for s in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf "$ICONSET"
+
+if ! otool -l "$APP/Contents/MacOS/BlockHost" | grep -A4 LC_BUILD_VERSION | grep -q "sdk $SDK_VERSION"; then
+  echo "✗ В бинарник записан не тот SDK — окно будет в старом стиле:" >&2
+  otool -l "$APP/Contents/MacOS/BlockHost" | grep -A4 LC_BUILD_VERSION | grep -E "minos|sdk" >&2
+  exit 1
+fi
 
 echo "→ Подпись (ad-hoc)…"
 codesign --force --deep --sign - "$APP"

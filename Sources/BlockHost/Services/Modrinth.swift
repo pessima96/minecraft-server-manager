@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 enum Modrinth {
     static let api = "https://api.modrinth.com/v2"
@@ -123,6 +124,21 @@ struct ContentMeta: Codable {
     var iconURL: String?
 }
 
+/// Ход установки мода или плагина из каталога: что качается сейчас (сам проект или его зависимость),
+/// доля 0...1 (nil, пока размер неизвестен) и скорость.
+struct ContentInstallProgress: Sendable, Equatable {
+    var title: String
+    var fraction: Double?
+    var bytesPerSecond: Double?
+
+    var detail: String {
+        var parts: [String] = []
+        if let fraction { parts.append("\(Int((fraction * 100).rounded()))%") }
+        if let bytesPerSecond, bytesPerSecond > 0 { parts.append(formatSpeed(bytesPerSecond)) }
+        return parts.isEmpty ? tr("Подготовка…", "Preparing…") : parts.joined(separator: " · ")
+    }
+}
+
 struct InstalledContent: Identifiable, Hashable {
     let fileName: String
     let enabled: Bool
@@ -199,7 +215,7 @@ enum ContentManager {
     /// Ставит последнюю подходящую версию проекта и его обязательные зависимости.
     /// Возвращает названия установленного.
     static func install(projectId: String, title: String?, iconURL: String?, serverDir: URL, core: ServerCore, mcVersion: String,
-                        progress: @escaping @Sendable (String) -> Void) async throws -> [String] {
+                        progress: @escaping @Sendable (ContentInstallProgress) -> Void) async throws -> [String] {
         guard let kind = core.contentKind else { return [] }
         var installed = installedProjectIds(serverDir)
         var queue: [(String, String?, String?)] = [(projectId, title, iconURL)]
@@ -222,7 +238,8 @@ enum ContentManager {
                 projIcon = p.icon_url
                 if core.contentKind == .mods, p.server_side == "unsupported" { first = false; continue }
             }
-            progress(tr("Скачивание \(projTitle ?? file.filename)…", "Downloading \(projTitle ?? file.filename)…"))
+            let name = projTitle ?? file.filename
+            progress(ContentInstallProgress(title: name, fraction: 0, bytesPerSecond: nil))
             let folder = serverDir.appendingPathComponent(kind.folder)
             // Удаляем старую версию этого же проекта.
             var meta = loadMeta(serverDir)
@@ -232,7 +249,14 @@ enum ContentManager {
                 meta[fname] = nil
             }
             guard let dest = Paths.safeJoin(folder, file.filename) else { continue }
-            try await HTTP.download(file.url, to: dest, sha1: file.hashes["sha1"])
+            let total = Int64(file.size ?? 0)
+            let meter = OSAllocatedUnfairLock(initialState: SpeedMeter())
+            try await HTTP.download(file.url, to: dest, sha1: file.hashes["sha1"], bytes: { got in
+                let speed = meter.withLock { $0.add(got) }
+                let fraction = total > 0 ? min(1, Double(got) / Double(total)) : nil
+                progress(ContentInstallProgress(title: name, fraction: fraction, bytesPerSecond: speed))
+            })
+            progress(ContentInstallProgress(title: name, fraction: 1, bytesPerSecond: nil))
             meta[file.filename] = ContentMeta(projectId: pid, versionId: v.id, title: projTitle ?? file.filename, version: v.version_number, iconURL: projIcon)
             saveMeta(meta, serverDir)
             installed.insert(pid)

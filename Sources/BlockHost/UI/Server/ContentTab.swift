@@ -17,6 +17,7 @@ struct ContentTab: View {
     @State private var total = 0
     @State private var loading = false
     @State private var installing: Set<String> = []
+    @State private var progress: [String: ContentInstallProgress] = [:]
     @State private var searchTask: Task<Void, Never>?
 
     private var kind: ContentKind { rt.config.core.contentKind ?? .mods }
@@ -91,10 +92,13 @@ struct ContentTab: View {
                         .toggleStyle(.switch).tint(Theme.accent).labelsHidden()
                         .help(item.enabled ? tr("Выключить", "Disable") : tr("Включить", "Enable"))
                         if let m = item.meta {
-                            Button { install(projectId: m.value.projectId, title: m.value.title, icon: m.value.iconURL) } label: { Image(systemName: "arrow.triangle.2.circlepath") }
-                                .buttonStyle(.mc(.ghost, compact: true))
-                                .help(tr("Обновить до последней версии", "Update to latest version"))
-                                .disabled(installing.contains(m.value.projectId))
+                            if installing.contains(m.value.projectId) {
+                                InstallProgressView(progress: progress[m.value.projectId], mainTitle: m.value.title).frame(width: 150)
+                            } else {
+                                Button { install(projectId: m.value.projectId, title: m.value.title, icon: m.value.iconURL) } label: { Image(systemName: "arrow.triangle.2.circlepath") }
+                                    .buttonStyle(.mc(.ghost, compact: true))
+                                    .help(tr("Обновить до последней версии", "Update to latest version"))
+                            }
                         }
                         Button {
                             do { try ContentManager.remove(item, serverDir: rt.dir, kind: kind) } catch { self.error = error.localizedDescription }
@@ -149,7 +153,8 @@ struct ContentTab: View {
             ScrollView {
                 LazyVStack(spacing: 6) {
                     ForEach(hits) { hit in
-                        HitRow(hit: hit, installed: installedIds.contains(hit.project_id), installing: installing.contains(hit.project_id)) {
+                        HitRow(hit: hit, installed: installedIds.contains(hit.project_id), installing: installing.contains(hit.project_id),
+                               progress: progress[hit.project_id]) {
                             install(projectId: hit.project_id, title: hit.title, icon: hit.icon_url)
                         }
                     }
@@ -196,17 +201,23 @@ struct ContentTab: View {
 
     private func install(projectId: String, title: String, icon: String?) {
         installing.insert(projectId)
+        progress[projectId] = nil
         info = nil
         Task {
             do {
                 let names = try await ContentManager.install(projectId: projectId, title: title, iconURL: icon, serverDir: rt.dir,
-                                                             core: rt.config.core, mcVersion: rt.config.mcVersion) { _ in }
+                                                             core: rt.config.core, mcVersion: rt.config.mcVersion) { p in
+                    Task { @MainActor in
+                        if installing.contains(projectId) { progress[projectId] = p }
+                    }
+                }
                 info = tr("Установлено: ", "Installed: ") + names.joined(separator: ", ")
                 error = nil
             } catch {
                 self.error = "\(title): " + error.localizedDescription
             }
             installing.remove(projectId)
+            progress[projectId] = nil
             reloadInstalled()
         }
     }
@@ -216,6 +227,7 @@ struct HitRow: View {
     let hit: Modrinth.Hit
     let installed: Bool
     let installing: Bool
+    var progress: ContentInstallProgress? = nil
     let install: () -> Void
 
     var body: some View {
@@ -237,13 +249,14 @@ struct HitRow: View {
             Spacer()
             Group {
                 if installing {
-                    ProgressView().controlSize(.small).frame(width: 110)
+                    InstallProgressView(progress: progress, mainTitle: hit.title)
                 } else if installed {
-                    Label(tr("Установлено", "Installed"), systemImage: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.greenLight).frame(width: 110)
+                    Label(tr("Установлено", "Installed"), systemImage: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.greenLight)
                 } else {
-                    Button(tr("Установить", "Install"), action: install).buttonStyle(.mc(.primary, compact: true)).frame(width: 110)
+                    Button(tr("Установить", "Install"), action: install).buttonStyle(.mc(.primary, compact: true))
                 }
             }
+            .frame(width: 150)
             .padding(.top, 8)
         }
         .padding(12)
@@ -255,6 +268,26 @@ struct HitRow: View {
         if n >= 1_000_000 { return String(format: "%.1fM", Double(n) / 1_000_000) }
         if n >= 1_000 { return String(format: "%.0fK", Double(n) / 1_000) }
         return "\(n)"
+    }
+}
+
+/// Полоса установки мода: проценты и скорость; если качается зависимость — её название сверху.
+struct InstallProgressView: View {
+    let progress: ContentInstallProgress?
+    let mainTitle: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if let p = progress, p.title != mainTitle {
+                Text(tr("Зависимость: ", "Dependency: ") + p.title)
+                    .font(.system(size: 10.5)).foregroundStyle(Theme.textSecondary).lineLimit(1).truncationMode(.middle)
+            }
+            MCProgressBar(value: progress?.fraction)
+            Text(progress?.detail ?? tr("Подготовка…", "Preparing…"))
+                .font(.mono(10.5)).foregroundStyle(Theme.textMuted).lineLimit(1)
+                .monospacedDigit()
+        }
+        .help(progress.map { tr("Скачивается: ", "Downloading: ") + $0.title } ?? "")
     }
 }
 

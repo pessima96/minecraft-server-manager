@@ -136,7 +136,10 @@ final class AppStore {
             var cfg = try await ServerInstaller.install(config: rt.config, dir: rt.dir, progress: progress, log: log)
             let pack = rt.dir.appendingPathComponent("modpack.mrpack")
             if FileManager.default.fileExists(atPath: pack.path) {
+                // Пока моды не скачаны, сервер не готов: если приложение закроют посреди загрузки,
+                // после перезапуска он должен показать «Установка не была завершена», а не запуститься без модов.
                 cfg.installed = false
+                try cfg.save(to: rt.dir)
                 rt.config = cfg
                 let (idx, tmp) = try await MrpackImporter.readIndex(pack)
                 defer { try? FileManager.default.removeItem(at: tmp) }

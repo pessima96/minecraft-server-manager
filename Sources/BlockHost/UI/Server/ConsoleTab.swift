@@ -7,6 +7,7 @@ struct ConsoleTab: View {
     @State private var history: [String] = []
     @State private var historyIndex: Int?
     @FocusState private var focused: Bool
+    @State private var scrollState = ConsoleScrollState()
 
     private var quick: [(String, String, String)] {
         [("square.and.arrow.down", tr("Сохранить мир", "Save world"), "save-all"),
@@ -38,7 +39,20 @@ struct ConsoleTab: View {
             .padding(.vertical, 10)
             .background(Theme.content)
 
-            ConsoleTextView(rt: rt)
+            ConsoleTextView(rt: rt, scrollState: scrollState)
+                .overlay(alignment: .bottomTrailing) {
+                    if !scrollState.atBottom {
+                        Button { scrollState.scrollToBottom() } label: {
+                            Label(tr("Вниз", "Jump to bottom"), systemImage: "arrow.down")
+                        }
+                        .buttonStyle(.mc(.secondary, compact: true))
+                        .keyboardShortcut(.downArrow, modifiers: .command)
+                        .help(tr("Прокрутить к последним строкам (⌘↓)", "Scroll to the latest lines (⌘↓)"))
+                        .padding(16)
+                        .transition(.opacity)
+                    }
+                }
+                .animation(.easeOut(duration: 0.15), value: scrollState.atBottom)
 
             HStack(spacing: 10) {
                 Text(">").font(.system(size: 14, weight: .bold, design: .monospaced)).foregroundStyle(Theme.greenLight)
@@ -81,9 +95,19 @@ struct ConsoleTab: View {
     }
 }
 
+/// Следит, стоит ли консоль внизу, и даёт кнопке «Вниз» прокрутить её.
+@Observable @MainActor
+final class ConsoleScrollState {
+    var atBottom = true
+    @ObservationIgnored var scrollToBottom: () -> Void = {}
+}
+
 /// Консоль на NSTextView: быстро, выделяемый текст, ограничение объёма.
+/// Пока пользователь внизу, консоль сама едет за новыми строками; стоит прокрутить вверх — останавливается.
 struct ConsoleTextView: NSViewRepresentable {
     let rt: ServerRuntime
+    /// Нужен, только если рядом есть кнопка «Вниз» (в журнале установки её нет).
+    var scrollState: ConsoleScrollState? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -102,7 +126,7 @@ struct ConsoleTextView: NSViewRepresentable {
         scroll.backgroundColor = NSColor(Theme.console)
         scroll.scrollerStyle = .overlay
         scroll.hasHorizontalScroller = false
-        context.coordinator.attach(textView: tv, scroll: scroll, rt: rt)
+        context.coordinator.attach(textView: tv, scroll: scroll, rt: rt, state: scrollState)
         return scroll
     }
 
@@ -117,7 +141,12 @@ struct ConsoleTextView: NSViewRepresentable {
         private weak var tv: NSTextView?
         private weak var scroll: NSScrollView?
         private weak var rt: ServerRuntime?
+        private weak var state: ConsoleScrollState?
         private var listener: UUID?
+        private var observers: [NSObjectProtocol] = []
+        /// Держимся за низ: новые строки и изменение размера окна прокручивают к концу.
+        private var pinned = true
+        private var lastClipSize: NSSize = .zero
         private let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
         private let maxChars = 600_000
 
@@ -126,30 +155,76 @@ struct ConsoleTextView: NSViewRepresentable {
             return [.info: a(0xD5E0D7), .warn: a(0xF2C94C), .error: a(0xFF6B6B), .command: a(0x6CB6FF), .system: a(0x6BDB5A)]
         }()
 
-        func attach(textView: NSTextView, scroll: NSScrollView, rt: ServerRuntime) {
+        func attach(textView: NSTextView, scroll: NSScrollView, rt: ServerRuntime, state: ConsoleScrollState?) {
             self.tv = textView
             self.scroll = scroll
             self.rt = rt
-            append(rt.console.lines, forceScroll: true)
+            self.state = state
+            state?.atBottom = true
+            state?.scrollToBottom = { [weak self] in self?.scrollToBottom() }
+
+            let clip = scroll.contentView
+            clip.postsBoundsChangedNotifications = true
+            textView.postsFrameChangedNotifications = true
+            let nc = NotificationCenter.default
+            observers.append(nc.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.clipBoundsChanged() }
+            })
+            // Текст дорос или перенёсся по новой ширине — если мы внизу, остаёмся внизу.
+            observers.append(nc.addObserver(forName: NSView.frameDidChangeNotification, object: textView, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.pinned else { return }
+                    self.tv?.scrollToEndOfDocument(nil)
+                }
+            })
+
+            append(rt.console.lines)
             listener = rt.addListener { [weak self] lines in
                 guard let self else { return }
                 if lines.isEmpty { self.tv?.textStorage?.setAttributedString(NSAttributedString()) }
-                else { self.append(lines, forceScroll: false) }
+                else { self.append(lines) }
             }
+            // При открытии вкладки вид ещё нулевого размера: прокручиваем, когда SwiftUI его разметит.
+            DispatchQueue.main.async { [weak self] in self?.scrollToBottom() }
         }
 
         func detach() {
             if let listener { rt?.removeListener(listener) }
             listener = nil
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
         }
 
-        private func append(_ lines: [ConsoleLine], forceScroll: Bool) {
+        func scrollToBottom() {
+            setPinned(true)
+            tv?.scrollToEndOfDocument(nil)
+        }
+
+        private var isAtBottom: Bool {
+            guard let tv, let scroll else { return true }
+            return scroll.documentVisibleRect.maxY >= tv.frame.maxY - 40
+        }
+
+        /// Сдвиг области просмотра. Если поменялся её размер — это изменение окна, а не прокрутка:
+        /// тогда сохраняем прежнее решение «держаться низа». Иначе низ решает, где сейчас пользователь.
+        private func clipBoundsChanged() {
+            guard let scroll else { return }
+            let size = scroll.contentView.bounds.size
+            if size != lastClipSize {
+                lastClipSize = size
+                if pinned { tv?.scrollToEndOfDocument(nil) }
+                return
+            }
+            setPinned(isAtBottom)
+        }
+
+        private func setPinned(_ value: Bool) {
+            pinned = value
+            if state?.atBottom != value { state?.atBottom = value }
+        }
+
+        private func append(_ lines: [ConsoleLine]) {
             guard let tv, let storage = tv.textStorage, !lines.isEmpty else { return }
-            let atBottom: Bool = {
-                guard let scroll else { return true }
-                let visible = scroll.documentVisibleRect
-                return visible.maxY >= tv.bounds.maxY - 40
-            }()
             let chunk = NSMutableAttributedString()
             for l in lines {
                 chunk.append(NSAttributedString(string: l.text + "\n", attributes: attrs[l.level] ?? attrs[.info]!))
@@ -163,7 +238,7 @@ struct ConsoleTextView: NSViewRepresentable {
                 storage.deleteCharacters(in: NSRange(location: 0, length: lineEnd == NSNotFound ? cut : lineEnd + 1))
             }
             storage.endEditing()
-            if forceScroll || atBottom { tv.scrollToEndOfDocument(nil) }
+            if pinned { tv.scrollToEndOfDocument(nil) }
         }
     }
 }

@@ -42,8 +42,10 @@ enum Paths {
     static func safeJoin(_ base: URL, _ relative: String) -> URL? {
         let cleaned = relative.replacingOccurrences(of: "\\", with: "/")
         if cleaned.hasPrefix("/") { return nil }
-        let target = base.appendingPathComponent(cleaned).standardizedFileURL
-        let basePath = base.standardizedFileURL.path
+        // .standardized убирает «.» и «..» только по строке. standardizedFileURL смотрит на диск и срезает
+        // «/private» лишь у существующих путей — тогда ещё не скачанный файл под /private/tmp не проходил проверку.
+        let target = base.appendingPathComponent(cleaned).standardized
+        let basePath = base.standardized.path
         guard target.path == basePath || target.path.hasPrefix(basePath + "/") else { return nil }
         return target
     }
@@ -66,6 +68,17 @@ func formatBytes(_ bytes: Int64) -> String {
     return f.string(fromByteCount: bytes)
 }
 
+/// Скорость загрузки: «1,4 МБ/с» / «1.4 MB/s», меньше мегабайта — в КБ/с.
+func formatSpeed(_ bytesPerSecond: Double) -> String {
+    let mbps = bytesPerSecond / 1_048_576
+    if mbps >= 1 {
+        let s = String(format: "%.1f", mbps)
+        return tr(s.replacingOccurrences(of: ".", with: ",") + " МБ/с", s + " MB/s")
+    }
+    let kb = Int((bytesPerSecond / 1024).rounded())
+    return tr("\(kb) КБ/с", "\(kb) KB/s")
+}
+
 func formatMB(_ mb: Int) -> String {
     if mb >= 1024 {
         let gb = Double(mb) / 1024
@@ -84,4 +97,21 @@ func formatDuration(_ seconds: TimeInterval) -> String {
 enum AppInfo {
     /// Версия из Info.plist; при запуске без .app (swift run) — запасное значение.
     static let version: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+}
+
+/// Занятая память Mac по счётчикам ядра: память приложений + связанная + сжатая (как в «Мониторинге системы»).
+enum SystemMemory {
+    static func usedBytes() -> UInt64? {
+        var stats = vm_statistics64()
+        var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.size / MemoryLayout<integer_t>.size)
+        let kr = withUnsafeMutablePointer(to: &stats) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count)
+            }
+        }
+        guard kr == KERN_SUCCESS else { return nil }
+        let pages = UInt64(stats.internal_page_count) - UInt64(min(stats.purgeable_count, stats.internal_page_count))
+            + UInt64(stats.wire_count) + UInt64(stats.compressor_page_count)
+        return pages * UInt64(vm_kernel_page_size)
+    }
 }
