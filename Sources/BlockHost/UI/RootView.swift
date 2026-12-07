@@ -79,8 +79,13 @@ struct SidebarView: View {
             ScrollView {
                 LazyVStack(spacing: 2) {
                     ForEach(store.servers) { rt in
-                        SidebarServerRow(rt: rt, selected: store.route == .server(rt.id))
-                            .onTapGesture { store.route = .server(rt.id) }
+                        // Кнопка, а не onTapGesture: так строку видят VoiceOver и клавиатура.
+                        Button { store.route = .server(rt.id) } label: {
+                            SidebarServerRow(rt: rt, selected: store.route == .server(rt.id))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(rt.config.name)
+                        .accessibilityAddTraits(store.route == .server(rt.id) ? .isSelected : [])
                     }
                     if store.servers.isEmpty {
                         Text(tr("Пока пусто. Создайте первый сервер — это пара минут.",
